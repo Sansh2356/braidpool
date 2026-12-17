@@ -47,9 +47,11 @@ async fn setup_sqlite_db(
             });
         }
     };
+    
     let sql_lite_connections = db_config
         .foreign_keys(true)
-        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
     let pool = if db_exists {
         info!(db_path = %db_path.display(), "Using existing database");

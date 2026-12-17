@@ -17,6 +17,8 @@ use node::audit;
 use node::db::db_handlers::fetch_beads_in_batch;
 use node::db::db_handlers::FETCH_BEAD_BATCH_SIZE;
 use node::ibd_manager::{IBD_TRIGGER_AFTER, MAX_IBD_INCOMING_THRESHOLD, MAX_IBD_RETRIES};
+use node::status::{handle_error, Status, StatusSender, StopSignals, TaskError};
+use node::task_manager::{TaskManager, GRACEFUL_SHUTDOWN_TIMEOUT};
 use node::upstream_pool;
 use node::utils::compute_block_hash;
 use node::utils::resolve_datadir;
@@ -65,6 +67,10 @@ use tokio::sync::{
     mpsc::{self},
     RwLock,
 };
+/// Time the DB handler gets to write queued beads after every producer has stopped.
+const DB_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the IPC link may spend submitting queued blocks once Stratum has stopped.
+const IPC_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     // Initialize tracing with colors and module prefixes
@@ -94,10 +100,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "audit mode requires --network mainnet",
         ));
     }
+    // Task lifecycle: tracked tasks, the shutdown token they watch, status reports
+    // back to this coordinator, and a separate token that lets the DB handler drain last.
+    let task_manager = Arc::new(TaskManager::new());
+    // Listen for SIGINT/SIGTERM from the start so a signal during startup is not lost.
+    let mut stop_signals = StopSignals::new()?;
+    // Level-triggered: a task that starts watching after shutdown began still sees it.
+    let shutdown_token = CancellationToken::new();
+    let (status_tx, mut status_rx) = mpsc::unbounded_channel::<Status>();
+    let db_drain_token = CancellationToken::new();
+
     let (mut ibd_manager, ibd_command_tx) = IBDManager::new();
     //IBD cache handler
-    let _ibd_handler = tokio::spawn(async move {
-        ibd_manager.run_ibd_handler().await;
+    let ibd_shutdown = shutdown_token.clone();
+    let ibd_status = StatusSender::IBDManager(status_tx.clone());
+    task_manager.spawn(async move {
+        tokio::select! {
+            _ = ibd_manager.run_ibd_handler() => {
+                handle_error(&ibd_status, TaskError::IBDError { details: "IBD command channel closed".to_string() });
+            }
+            _ = ibd_shutdown.cancelled() => {}
+        }
     });
     //False if not under ibd or in audit mode otherwise true at start will be in IBD by default
     let ibd_or_not: AtomicBool = if args.audit {
@@ -114,6 +137,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let braid: Arc<RwLock<braid::Braid>> =
         Arc::new(RwLock::new(braid::Braid::new(Vec::from([]), network)));
     let mut optional_db_pool = None;
+    let mut db_handle = None;
     let db_tx;
 
     if !args.audit {
@@ -129,10 +153,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         //Reconstructing local braid upon startup
         let db_connection_pool_ref = db_handler.db_connection_pool.clone();
 
-        //Starting the `query_handler` task
-        tokio::spawn(async move {
-            let _res = db_handler.insert_query_handler().await;
-        });
+        //Starting the `query_handler` task. It is not tracked by the task manager: it must keep
+        //running until every bead producer has stopped, then drain on `db_drain_token`.
+        let db_status = StatusSender::DatabaseHandler(status_tx.clone());
+        let drain = db_drain_token.clone();
+        db_handle = Some(tokio::spawn(async move {
+            db_handler.insert_query_handler(drain, db_status).await
+        }));
 
         let braid_ref = braid.clone();
         // FIXME instead we should look 144 blocks back from the bitcoin tip (1 day) and load beads
@@ -283,8 +310,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     //IBD notifier task after peer_discovery
     let swarm_command_sender_ref = swarm_command_sender.clone();
     if !args.audit {
-        let _ibd_trigger_handler = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(IBD_TRIGGER_AFTER)).await;
+        let ibd_trigger_shutdown = shutdown_token.clone();
+        task_manager.spawn(async move {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(IBD_TRIGGER_AFTER)) => {}
+                _ = ibd_trigger_shutdown.cancelled() => return,
+            }
             //Sending IBD initiating command
             match swarm_command_sender_ref
                 .send(SwarmCommand::InitiateIBD)
@@ -307,12 +338,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         connection_mapping.clone(),
         Some(block_submission_tx),
         network,
+    )
+    .with_lifecycle(
+        task_manager.clone(),
+        shutdown_token.clone(),
+        status_tx.clone(),
     );
 
-    let (main_shutdown_tx, _main_shutdown_rx) =
-        mpsc::channel::<tokio::signal::unix::SignalKind>(32);
-    let main_task_token = CancellationToken::new();
-    let ipc_task_token = main_task_token.clone();
+    // IPC consumes block submissions from Stratum, so it stops after Stratum, on its own token.
+    let ipc_task_token = CancellationToken::new();
+    let ipc_shutdown_token = ipc_task_token.clone();
     let mut upstream_cache_for_notifier = None;
     let (upstream_ready_tx, upstream_ready_rx) = tokio::sync::oneshot::channel::<()>();
     let (
@@ -406,8 +441,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             mpsc::channel::<(serde_json::Value, u64, mpsc::Sender<serde_json::Value>)>(50000);
         let configure_rx = Arc::new(tokio::sync::Mutex::new(configure_rx));
         // cancellation tokens
-        let upstream_response_task_token = main_task_token.clone();
-        let upstream_job_task_token = main_task_token.clone();
+        let upstream_response_task_token = shutdown_token.clone();
+        let upstream_job_task_token = shutdown_token.clone();
 
         let connection_mapping_for_responses = connection_mapping.clone();
         let upstream_response_rx_clone = upstream_response_rx.clone();
@@ -586,7 +621,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
         let notification_tx_for_upstream_difficulty = notification_tx.clone();
         let connection_mapping_for_upstream = connection_mapping.clone();
-        let upstream_task_token = main_task_token.clone();
+        let upstream_task_token = shutdown_token.clone();
         let mut upstream_ready_tx_option = Some(upstream_ready_tx);
         tokio::spawn(async move {
             // Reconnection state
@@ -819,22 +854,32 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     //Running the notification service
-    tokio::spawn(async move {
-        let _res = notifier
-            .run_notifier(
+    let notifier_shutdown = shutdown_token.clone();
+    let notifier_status = StatusSender::StratumNotifier(status_tx.clone());
+    task_manager.spawn(async move {
+        tokio::select! {
+            result = notifier.run_notifier(
                 connection_mapping.clone(),
                 &mut latest_template_ref,
                 &mut latest_template_merkle_branch_ref,
                 latest_template_id_for_notifier,
                 upstream_cache_for_notifier,
                 audit_dag_for_notifier,
-            )
-            .await;
+            ) => {
+                let details = match result {
+                    Ok(()) => "notification channel closed".to_string(),
+                    Err(error) => error.to_string(),
+                };
+                handle_error(&notifier_status, TaskError::StratumNotifierError { details });
+            }
+            _ = notifier_shutdown.cancelled() => {}
+        }
     });
-    //Running the stratum service
+    //Running the stratum service; it stops on the shutdown token by itself
     let spin_lock_ref = ibd_spinlock.clone();
-    tokio::spawn(async move {
-        let _res = stratum_server
+    let stratum_status = StatusSender::StratumServer(status_tx.clone());
+    task_manager.spawn(async move {
+        if let Err(error) = stratum_server
             .run_stratum_service(
                 stratum_listener,
                 global_job_store,
@@ -845,7 +890,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 upstream_share_tx_option,
                 upstream_configure_tx_option,
             )
-            .await;
+            .await
+        {
+            handle_error(
+                &stratum_status,
+                TaskError::StratumServerError {
+                    error: error.to_string(),
+                },
+            );
+        }
     });
 
     let keystore_path = datadir_path.join("keystore");
@@ -979,82 +1032,103 @@ async fn main() -> Result<(), Box<dyn Error>> {
     info!(socket = %args.ipc_socket, "IPC socket path");
 
     // Spawn IPC handler
-    let _ipc_handler = if !args.audit {
+    let ipc_status = StatusSender::IPCHandler(status_tx.clone());
+    let ipc_handle = if !args.audit {
         Some(tokio::task::spawn_blocking(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .expect("Failed to create tokio runtime");
             rt.block_on(async {
-            let local_set = tokio::task::LocalSet::new();
+                let local_set = tokio::task::LocalSet::new();
 
-            local_set
-                .run_until(async {
-                    let template_cache: Arc<
-                        tokio::sync::Mutex<
-                            HashMap<TemplateId, Arc<node::ipc::client::BlockTemplate>>,
-                        >,
-                    > = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
-                    let template_cache_for_consumer = template_cache.clone();
-                    let template_cache_for_listener = template_cache.clone();
-                    let (ipc_template_tx, ipc_template_rx) =
-                        tokio::sync::mpsc::channel::<Arc<node::ipc::client::BlockTemplate>>(1);
+                local_set
+                    .run_until(async {
+                        let template_cache: Arc<
+                            tokio::sync::Mutex<
+                                HashMap<TemplateId, Arc<node::ipc::client::BlockTemplate>>,
+                            >,
+                        > = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
+                        let template_cache_for_consumer = template_cache.clone();
+                        let template_cache_for_listener = template_cache.clone();
+                        let (ipc_template_tx, ipc_template_rx) =
+                            tokio::sync::mpsc::channel::<Arc<node::ipc::client::BlockTemplate>>(1);
 
-                    let listener_task = tokio::task::spawn_local({
-                        let ipc_socket_path = ipc_socket_path_for_blocking.clone();
-                        let ipc_template_tx = ipc_template_tx.clone();
-                        let template_cache = template_cache_for_listener.clone();
-                        let network = network_for_ipc;
-                        let rpc_command_rx = rpc_proxy_rx;
+                        let mut listener_task = tokio::task::spawn_local({
+                            let ipc_socket_path = ipc_socket_path_for_blocking.clone();
+                            let ipc_template_tx = ipc_template_tx.clone();
+                            let template_cache = template_cache_for_listener.clone();
+                            let network = network_for_ipc;
+                            let rpc_command_rx = rpc_proxy_rx;
+                            let shutdown = ipc_task_token.clone();
 
-                        async move {
-                            match node::ipc::ipc_block_listener(
-                                ipc_socket_path,
-                                ipc_template_tx,
-                                network,
-                                template_cache,
-                                block_submission_rx,
-                                rpc_command_rx,
-                            )
-                            .await
-                            {
-                                Ok(_) => {
-                                    info!("IPC block listener exited");
-                                }
-                                Err(e) => {
-                                    error!(error = %e, "IPC block listener error");
+                            async move {
+                                match node::ipc::ipc_block_listener(
+                                    ipc_socket_path,
+                                    ipc_template_tx,
+                                    network,
+                                    template_cache,
+                                    block_submission_rx,
+                                    rpc_command_rx,
+                                    shutdown,
+                                )
+                                .await
+                                {
+                                    Ok(_) => {
+                                        info!("IPC block listener exited");
+                                    }
+                                    Err(e) => {
+                                        error!(error = %e, "IPC block listener error");
+                                    }
                                 }
                             }
-                        }
-                    });
+                        });
 
-                    let consumer_task = tokio::task::spawn_local({
-                        async move {
-                            if let Err(e) = ipc_template_consumer(
-                                ipc_template_rx,
-                                notification_tx_for_ipc,
-                                &mut latest_template_for_ipc.clone(),
-                                &mut latest_template_merkle_branch_for_ipc.clone(),
-                                template_cache_for_consumer,
-                                latest_template_id_for_consumer,
-                            )
-                            .await
-                            {
-                                error!(error = ?e, "IPC template consumer error");
+                        let mut consumer_task = tokio::task::spawn_local({
+                            async move {
+                                if let Err(e) = ipc_template_consumer(
+                                    ipc_template_rx,
+                                    notification_tx_for_ipc,
+                                    &mut latest_template_for_ipc.clone(),
+                                    &mut latest_template_merkle_branch_for_ipc.clone(),
+                                    template_cache_for_consumer,
+                                    latest_template_id_for_consumer,
+                                )
+                                .await
+                                {
+                                    error!(error = ?e, "IPC template consumer error");
+                                }
                             }
-                        }
-                    });
+                        });
 
-                    tokio::select! {
-                        _ = listener_task => info!(task = "listener", "IPC listener task completed"),
-                        _ = consumer_task => info!(task = "consumer", "Template consumer task completed"),
-                        _ = ipc_task_token.cancelled() => {
-                            info!("IPC task shutting down - cancellation token triggered");
-                        }
-                    }
-                })
-                .await;
-        });
+                        let exited = tokio::select! {
+                            _ = &mut listener_task => Some("IPC block listener exited"),
+                            _ = &mut consumer_task => Some("IPC template consumer exited"),
+                            _ = ipc_task_token.cancelled() => None,
+                        };
+                        let Some(exited) = exited else {
+                            // The listener sees the same token and submits what is still queued.
+                            // Bounded, because a disconnected listener never gets to the drain.
+                            match tokio::time::timeout(IPC_DRAIN_TIMEOUT, listener_task).await {
+                                Ok(Ok(())) => {}
+                                Ok(Err(error)) => {
+                                    error!(error = %error, "IPC block listener panicked")
+                                }
+                                Err(_) => warn!("Timed out submitting queued blocks"),
+                            }
+                            info!("IPC task shut down");
+                            return;
+                        };
+                        // Without IPC no templates reach miners and found blocks cannot be submitted.
+                        handle_error(
+                            &ipc_status,
+                            TaskError::IPCError {
+                                details: exited.to_string(),
+                            },
+                        );
+                    })
+                    .await;
+            });
         }))
     } else {
         info!("Skipping IPC connection, audit mode enabled using upstream pool jobs");
@@ -1080,12 +1154,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         };
     }
     let peer_manager_arc_for_swarm = peer_manager_arc.clone();
-    let swarm_handle = if !args.audit {
-        tokio::spawn(async move {
+    if !args.audit {
+        let swarm_shutdown = shutdown_token.clone();
+        task_manager.spawn(async move {
             let braid = std::sync::Arc::clone(&braid);
             let peer_manager_arc = peer_manager_arc_for_swarm;
             loop {
                 tokio::select! {
+                  _ = swarm_shutdown.cancelled() => {
+                      info!(component = "swarm", "Swarm event loop stopped");
+                      break;
+                  }
                   swarm_event = swarm.select_next_some()=>{
                       match swarm_event{
                           SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Kademlia(
@@ -2049,71 +2128,104 @@ async fn main() -> Result<(), Box<dyn Error>> {
                   }
                 }
             }
-        })
+        });
     } else {
         info!("Skipping P2P swarm, audit mode enabled");
-        tokio::spawn(async {}) // dummy handler for the shutdown abort() call
-    };
-
-    //graceful shutdown via `Cancellation token`
-    let shutdown_signal = tokio::signal::ctrl_c().await;
-    match shutdown_signal {
-        Ok(_) => {
-            info!(component = "shutdown", "Graceful shutdown initiated");
-            info!(
-                component = "stratum",
-                "Disconnecting all miners gracefully..."
-            );
-            {
-                let mut conn_map = connection_mapping_for_shutdown.write().await;
-                let miner_count = conn_map.get_channels().len();
-                info!(miners = miner_count, "Sending shutdown notice to miners");
-                conn_map
-                    .disconnect_all_with_message("Pool server restarting")
-                    .await;
-            }
-
-            // Cancel all audit mode tasks first
-            info!(component = "audit", "Cancelling upstream pool tasks");
-            main_task_token.cancel();
-
-            info!(component = "database", "Closing connection pool");
-            if let Some(pool_arc) = optional_db_pool {
-                // Closing all the existing connections to pool and committing from .db-wal to .db
-                pool_arc.close().await;
-                info!(component = "database", "Connections closed");
-            }
-            // Give tasks time to drain
-            tokio::time::sleep(Duration::from_millis(100)).await;
-
-            info!(component = "swarm", "Shutting down network swarm");
-            swarm_handle.abort();
-            tokio::time::sleep(Duration::from_millis(1)).await;
-            #[allow(unused)]
-            let shutdown_sub_tasks = match main_shutdown_tx
-                .send(tokio::signal::unix::SignalKind::interrupt())
-                .await
-            {
-                Ok(_) => {
-                    info!(
-                        component = "shutdown",
-                        "Sub-tasks interrupted - waiting for graceful shutdown"
-                    );
-                    main_task_token.cancel();
-                }
-                Err(error) => {
-                    error!(error = ?error, "Failed to send interrupt signal to sub-tasks");
-                }
-            };
-        }
-        Err(error) => {
-            error!(
-                error = ?error,
-                component = "shutdown",
-                "Shutdown signal error"
-            );
-        }
     }
 
+    // Run until SIGINT/SIGTERM or until a component reports a failure the node cannot survive.
+    // `fatal` is set when a component failed, so the process exits non-zero after teardown.
+    let (shutdown_reason, fatal) = loop {
+        tokio::select! {
+            (signal, _) = stop_signals.wait() => {
+                break (signal.to_string(), false);
+            }
+            Some(status) = status_rx.recv() => {
+                if status.state.requires_shutdown() {
+                    break (format!("{:?}", status.state), true);
+                }
+                debug!(state = ?status.state, "Component status received");
+            }
+        }
+    };
+    info!(component = "shutdown", reason = %shutdown_reason, "Graceful shutdown initiated");
+
+    // Resolves to `true` if queued DB writes were lost, so the exit code reports it.
+    let graceful_shutdown = async {
+        let mut db_failed = false;
+        {
+            let mut conn_map = connection_mapping_for_shutdown.write().await;
+            let miner_count = conn_map.get_channels().len();
+            info!(miners = miner_count, "Sending shutdown notice to miners");
+            conn_map
+                .disconnect_all_with_message("Pool server restarting")
+                .await;
+        }
+        shutdown_token.cancel();
+
+        if !task_manager.shutdown(GRACEFUL_SHUTDOWN_TIMEOUT).await {
+            warn!(
+                component = "shutdown",
+                "Some tasks were aborted after the grace period"
+            );
+        }
+
+        ipc_shutdown_token.cancel();
+        if let Some(handle) = ipc_handle {
+            if let Err(error) = handle.await {
+                error!(component = "ipc", error = %error, "IPC task failed");
+            }
+        }
+
+        db_drain_token.cancel();
+        if let Some(mut handle) = db_handle {
+            match tokio::time::timeout(DB_DRAIN_TIMEOUT, &mut handle).await {
+                Ok(Ok(true)) => info!(component = "database", "Pending writes flushed"),
+                Ok(Ok(false)) => {
+                    error!(
+                        component = "database",
+                        "Database failed while flushing pending writes"
+                    );
+                    db_failed = true;
+                }
+                Ok(Err(error)) => {
+                    error!(component = "database", error = %error, "DB handler task failed");
+                    db_failed = true;
+                }
+                Err(_) => {
+                    // Stop it before the pool closes underneath it; its open transaction rolls back.
+                    warn!(component = "database", "Timed out flushing pending writes");
+                    handle.abort();
+                    let _ = handle.await;
+                    db_failed = true;
+                }
+            }
+        }
+
+        if let Some(pool) = optional_db_pool {
+            info!(component = "database", "Closing connection pool");
+            pool.close().await;
+            info!(component = "database", "Connections closed");
+        }
+        db_failed
+    };
+
+    // A second signal means the operator will not wait for the graceful path.
+    let db_failed = tokio::select! {
+        db_failed = graceful_shutdown => db_failed,
+        (signal, exit_code) = stop_signals.wait() => {
+            warn!(component = "shutdown", signal, "Signal received again - abandoning graceful shutdown");
+            std::process::exit(exit_code);
+        }
+    };
+    info!(component = "shutdown", "Braidpool shutdown complete");
+
+    // Non-zero so supervisors (systemd Restart=on-failure, docker) see a failure.
+    if fatal {
+        return Err(format!("shut down after component failure: {}", shutdown_reason).into());
+    }
+    if db_failed {
+        return Err("queued database writes were lost during shutdown".into());
+    }
     Ok(())
 }

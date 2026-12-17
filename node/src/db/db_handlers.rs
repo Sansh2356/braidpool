@@ -1,4 +1,5 @@
 use crate::config::PoolNetwork;
+use crate::status::{handle_error, StatusSender, TaskError};
 use crate::{
     bead::Bead,
     db::{init_db::init_db, BeadInsertData, BraidpoolDBTypes, InsertTupleTypes},
@@ -13,7 +14,8 @@ use serde_json::json;
 use sqlx::{Pool, Row, Sqlite};
 use std::path::Path;
 use tokio::sync::mpsc::{Receiver, Sender};
-use tracing::{debug, error, trace};
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, error, info, trace};
 pub const DB_CHANNEL_CAPACITY: usize = 1024;
 /// Maximum number of beads (including orphans) to insert in a single bulk query to limit the memory consumption
 pub const BATCH_INSERT_THRESHOLD: usize = 500;
@@ -57,6 +59,35 @@ const BULK_INSERT_PARENT_TIMESTAMPS: &str =
     SELECT json_extract(value, '$.parent'), json_extract(value, '$.child'), 
         json_extract(value, '$.timestamp') 
     FROM json_each(?);";
+
+/// True for failures retrying cannot fix.
+fn is_unusable(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::PoolClosed | sqlx::Error::Io(_) => true,
+        // sqlx reports the extended code; its low byte is the primary one:
+        // READONLY 8, IOERR 10, CORRUPT 11, FULL 13, CANTOPEN 14, NOTADB 26.
+        sqlx::Error::Database(db) => db
+            .code()
+            .and_then(|code| code.parse::<i32>().ok())
+            .is_some_and(|code| matches!(code & 0xff, 8 | 10 | 11 | 13 | 14 | 26)),
+        _ => false,
+    }
+}
+
+/// Maps a failed insert statement, keeping unrecoverable failures distinguishable.
+fn insert_error(e: sqlx::Error, query_name: &str) -> DBErrors {
+    if is_unusable(&e) {
+        DBErrors::DatabaseUnusable {
+            error: e.to_string(),
+        }
+    } else {
+        DBErrors::InsertionTransactionNotCommitted {
+            error: e.to_string(),
+            query_name: query_name.to_string(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct DBHandler {
     //Query receiver inherit to handler only
@@ -251,10 +282,7 @@ impl DBHandler {
             .await
             .map_err(|e| {
                 error!(error = ?e, "Bulk insert beads failed");
-                DBErrors::InsertionTransactionNotCommitted {
-                    error: e.to_string(),
-                    query_name: "Bulk insert beads".to_string(),
-                }
+                insert_error(e, "Bulk insert beads")
             })?;
 
         sqlx::query(BULK_INSERT_TRANSACTIONS)
@@ -263,10 +291,7 @@ impl DBHandler {
             .await
             .map_err(|e| {
                 error!(error = ?e, "Bulk insert transactions failed");
-                DBErrors::InsertionTransactionNotCommitted {
-                    error: e.to_string(),
-                    query_name: "Bulk insert transactions".to_string(),
-                }
+                insert_error(e, "Bulk insert transactions")
             })?;
 
         sqlx::query(BULK_INSERT_RELATIVES)
@@ -275,10 +300,7 @@ impl DBHandler {
             .await
             .map_err(|e| {
                 error!(error = ?e, "Bulk insert relatives failed");
-                DBErrors::InsertionTransactionNotCommitted {
-                    error: e.to_string(),
-                    query_name: "Bulk insert relatives".to_string(),
-                }
+                insert_error(e, "Bulk insert relatives")
             })?;
 
         sqlx::query(BULK_INSERT_PARENT_TIMESTAMPS)
@@ -287,10 +309,7 @@ impl DBHandler {
             .await
             .map_err(|e| {
                 error!(error = ?e, "Bulk insert parent timestamps failed");
-                DBErrors::InsertionTransactionNotCommitted {
-                    error: e.to_string(),
-                    query_name: "Bulk insert parent timestamps".to_string(),
-                }
+                insert_error(e, "Bulk insert parent timestamps")
             })?;
 
         Ok(())
@@ -319,8 +338,14 @@ impl DBHandler {
             Ok(local_transaction) => local_transaction,
             Err(err) => {
                 error!("Failed to begin DB batch transaction: {}", err);
-                return Err(DBErrors::ConnectionToSQlitePoolFailed {
-                    error: err.to_string(),
+                return Err(if is_unusable(&err) {
+                    DBErrors::DatabaseUnusable {
+                        error: err.to_string(),
+                    }
+                } else {
+                    DBErrors::ConnectionToSQlitePoolFailed {
+                        error: err.to_string(),
+                    }
                 });
             }
         };
@@ -357,46 +382,88 @@ impl DBHandler {
             }
             Err(error) => {
                 error!(error = ?error, "Failed to commit batch transaction");
-                return Err(DBErrors::InsertionTransactionNotCommitted {
-                    error: error.to_string(),
-                    query_name: "Batch insert transaction".to_string(),
-                });
+                return Err(insert_error(error, "Batch insert transaction"));
             }
         };
 
         Ok(())
     }
-    //Individual insertion operations
-    pub async fn insert_query_handler(&mut self) {
+    /// Runs queued DB requests until every sender is dropped or `drain` is cancelled.
+    pub async fn insert_query_handler(
+        &mut self,
+        drain: CancellationToken,
+        status: StatusSender,
+    ) -> bool {
         debug!("Query handler task started");
-        while let Some(query_request) = self.receiver.recv().await {
-            match query_request {
-                BraidpoolDBTypes::InsertTupleTypes {
-                    query:
-                        InsertTupleTypes::InsertBeadsBatch {
-                            beads,
-                            removed_orphans,
-                        },
-                } => {
-                    debug!(
-                        bead_count = beads.len(),
-                        orphan_count = removed_orphans.len(),
-                        "Received batch insert request"
-                    );
-                    match self.insert_beads_batch(beads, removed_orphans).await {
-                        Ok(_) => {
-                            debug!("Batch insertion completed successfully");
+        loop {
+            let query_request = tokio::select! {
+                request = self.receiver.recv() => request,
+                _ = drain.cancelled() => {
+                    self.receiver.close();
+                    let mut drained = 0usize;
+                    while let Some(query_request) = self.receiver.recv().await {
+                        if !self.handle_query(query_request, &status).await {
+                            return false;
                         }
-                        Err(error) => {
-                            error!(
-                                error = ?error,
-                                "Failed to insert beads in batch"
-                            );
-                        }
+                        drained += 1;
+                    }
+                    info!(drained, "DB handler drained pending requests");
+                    return true;
+                }
+            };
+            let Some(query_request) = query_request else {
+                debug!("All DB senders dropped, query handler exiting");
+                return true;
+            };
+            if !self.handle_query(query_request, &status).await {
+                return false;
+            }
+        }
+    }
+
+    /// Executes one request; returns `false` if the database is unusable and the handler must stop.
+    async fn handle_query(
+        &mut self,
+        query_request: BraidpoolDBTypes,
+        status: &StatusSender,
+    ) -> bool {
+        match query_request {
+            BraidpoolDBTypes::InsertTupleTypes {
+                query:
+                    InsertTupleTypes::InsertBeadsBatch {
+                        beads,
+                        removed_orphans,
+                    },
+            } => {
+                debug!(
+                    bead_count = beads.len(),
+                    orphan_count = removed_orphans.len(),
+                    "Received batch insert request"
+                );
+                match self.insert_beads_batch(beads, removed_orphans).await {
+                    Ok(_) => {
+                        debug!("Batch insertion completed successfully");
+                    }
+                    Err(error @ DBErrors::DatabaseUnusable { .. }) => {
+                        error!(error = ?error, "Database pool unusable, stopping DB handler");
+                        handle_error(
+                            status,
+                            TaskError::DatabaseError {
+                                error: error.to_string(),
+                            },
+                        );
+                        return false;
+                    }
+                    Err(error) => {
+                        error!(
+                            error = ?error,
+                            "Failed to insert beads in batch"
+                        );
                     }
                 }
             }
         }
+        true
     }
 }
 //Fetching beads in batch
