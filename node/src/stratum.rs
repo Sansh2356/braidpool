@@ -1,5 +1,7 @@
 use crate::config::PoolNetwork;
 use crate::error::StratumErrors;
+use crate::status::{handle_error, Status, StatusSender, TaskError};
+use crate::task_manager::TaskManager;
 use crate::template_creator::calculate_merkle_root;
 use crate::utils::compute_block_hash;
 use crate::{SwarmHandler, TemplateId, EXTRANONCE1_SIZE, EXTRANONCE2_SIZE, EXTRANONCE_SEPARATOR};
@@ -28,10 +30,13 @@ use tokio::{
 };
 use tokio_stream::StreamExt;
 use tokio_util::codec::{FramedRead, LinesCodec};
+use tokio_util::sync::CancellationToken;
 #[allow(unused_imports)]
 use tracing::{debug, error, info, trace, warn};
 
 pub const DISCONNECT_SIGNAL: &str = "!!!_INTERNAL_DISCONNECT_SIGNAL_!!!";
+/// How long a miner connection may spend delivering queued messages once shutdown starts.
+const SHUTDOWN_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 const PREFIX_EXHAUSTION_WARNING_THRESHOLD: u16 = 60000;
 const PREFIX_MAX_VALUE: u16 = u16::MAX; // Maximum prefix value in audit mode
 const PREFIX_BYTES_SIZE: usize = 2; // Size of prefix in bytes
@@ -2037,6 +2042,12 @@ pub struct Server {
     network: PoolNetwork,
     /// Set to true once the 80% capacity warning has fired; re-arms when count drops below threshold.
     capacity_warned: bool,
+    /// Owns the per-miner connection tasks so shutdown can wait for them.
+    task_manager: Arc<TaskManager>,
+    /// Node-wide shutdown from `main`; the listener and every connection watch it.
+    shutdown: CancellationToken,
+    /// Error reports to `main`.
+    status_tx: mpsc::UnboundedSender<Status>,
 }
 ///Types for the `mining.notify` jobs to be sent to the fellow connected downstream nodes
 /// `SendToAll` broadcasts the most recently received `job` to the downstream nodes .
@@ -2752,11 +2763,11 @@ impl Notifier {
                     };
                     let connection_entry = match connection_entry {
                         Some(entry) => entry,
+                        // The miner disconnected before its first job; that is its problem, not
+                        // the notifier's, which must keep serving everyone else.
                         None => {
-                            error!(peer = %new_downstream_addr, "Mining peer not found in connection mapping");
-                            return Err(StratumErrors::PeerNotFoundInConnectionMapping {
-                                peer_addr: new_downstream_addr,
-                            });
+                            warn!(peer = %new_downstream_addr, "Mining peer not found in connection mapping");
+                            continue;
                         }
                     };
                     let connection_id_hex = format!("{:x}", connection_entry.connection_id);
@@ -2882,15 +2893,8 @@ impl Notifier {
                             return Err(error);
                         }
                     };
-                    match connection_entry.sender.send(job_notification).await {
-                        Ok(_) => {}
-                        Err(error) => {
-                            return Err(StratumErrors::NotifyMessageNotSent {
-                                error: error.to_string(),
-                                msg: error.0,
-                                msg_type: "LatestTemplateSent".to_string(),
-                            })
-                        }
+                    if let Err(error) = connection_entry.sender.send(job_notification).await {
+                        warn!(peer = %new_downstream_addr, error = %error, "Miner disconnected before its first job");
                     }
                 }
 
@@ -3491,7 +3495,25 @@ impl Server {
             block_submission_tx,
             network,
             capacity_warned: false,
+            task_manager: Arc::new(TaskManager::new()),
+            shutdown: CancellationToken::new(),
+            status_tx: mpsc::unbounded_channel().0,
         }
+    }
+
+    /// Attaches the node's task manager, shutdown token and status channel.
+    ///
+    /// Without it the server owns private ones, which is enough for tests that never shut down.
+    pub fn with_lifecycle(
+        mut self,
+        task_manager: Arc<TaskManager>,
+        shutdown: CancellationToken,
+        status_tx: mpsc::UnboundedSender<Status>,
+    ) -> Self {
+        self.task_manager = task_manager;
+        self.shutdown = shutdown;
+        self.status_tx = status_tx;
+        self
     }
     /// Starts and runs the Stratum server, handling incoming miner connections.
     ///
@@ -3531,8 +3553,13 @@ impl Server {
                 info!(endpoint = %endpoint, "Stratum server is listening");
             }
         }
+        let shutdown = self.shutdown.clone();
         loop {
             tokio::select! {
+                    _ = shutdown.cancelled() => {
+                        info!("Stratum server stopped accepting miner connections");
+                        return Ok(());
+                    }
                     event = listener.accept()=>{
                         //Currently we do not accept connections from downstream during IBD wrt to sync nodes
                         if ibd_or_not.load(std::sync::atomic::Ordering::SeqCst) == true{
@@ -3740,8 +3767,20 @@ impl Server {
                          let upstream_share_tx_clone = upstream_share_tx.clone();
                          let upstream_configure_tx_clone = upstream_configure_tx.clone();
 
-                         tokio::spawn(async move{
-                             let _=  Self::handle_connection(downstream_client.clone(),peer_addr,reader,writer,&mut downstream_rx,global_job_store_clone,downstream_tx,notification_sender,swarm_handler_arc_ref,audit_dag_clone,upstream_share_tx_clone,connection_mapping_clone,upstream_configure_tx_clone,control_rx,).await;
+                         let connection_shutdown = self.shutdown.clone();
+                         let connection_status = StatusSender::DownstreamMiner {
+                             connection_id,
+                             peer_addr,
+                             tx: self.status_tx.clone(),
+                         };
+                         self.task_manager.spawn(async move{
+                             if let Err(error) = Self::handle_connection(downstream_client.clone(),peer_addr,reader,writer,&mut downstream_rx,global_job_store_clone,downstream_tx,notification_sender,swarm_handler_arc_ref,audit_dag_clone,upstream_share_tx_clone,connection_mapping_clone,upstream_configure_tx_clone,control_rx,connection_shutdown,).await {
+                                 handle_error(&connection_status, TaskError::DownstreamDisconnected {
+                                     connection_id,
+                                     peer_addr,
+                                     details: error.to_string(),
+                                 });
+                             }
                              let counters = {
                                  let c = downstream_client.lock().await;
                                  c.share_counters
@@ -3820,6 +3859,7 @@ impl Server {
         connection_mapping: Arc<RwLock<ConnectionMapping>>,
         upstream_configure_tx: Option<mpsc::Sender<(Value, u64, mpsc::Sender<Value>)>>,
         mut control_rx: mpsc::Receiver<ControlMsg>,
+        shutdown: CancellationToken,
     ) -> Result<(), Box<StratumErrors>> {
         const MAX_LINE_LENGTH: usize = 2_usize.pow(16);
         //It can be excessively inefficient to work directly with a AsyncRead instance. A BufReader performs large, infrequent reads on the underlying AsyncRead and maintains an in-memory buffer of the results.
@@ -3838,6 +3878,28 @@ impl Server {
 
         loop {
             tokio::select! {
+                _ = shutdown.cancelled() => {
+                    let flushed = tokio::time::timeout(SHUTDOWN_FLUSH_TIMEOUT, async {
+                        let mut flushed = 0usize;
+                        while let Ok(message) = downstream_receiver.try_recv() {
+                            if message == DISCONNECT_SIGNAL
+                                || stream_writer.write_all(format!("{}\n", message).as_bytes()).await.is_err()
+                            {
+                                break;
+                            }
+                            flushed += 1;
+                        }
+                        flushed
+                    })
+                    .await;
+                    info!(
+                        connection_id = %connection_id_hex,
+                        peer = %peer_addr,
+                        flushed = ?flushed.ok(),
+                        "Shutdown requested, closing miner connection"
+                    );
+                    break;
+                }
                 msg_option = downstream_receiver.recv() => {
                     match msg_option {
                         Some(message) => {

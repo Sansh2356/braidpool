@@ -10,6 +10,7 @@ use crate::{TemplateId, MAX_CACHED_TEMPLATES};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::mpsc::Sender;
+use tokio_util::sync::CancellationToken;
 #[allow(unused_imports)]
 use tracing::{debug, error, info, trace, warn};
 pub mod client;
@@ -38,6 +39,7 @@ pub async fn ipc_block_listener(
         crate::stratum::BlockSubmissionRequest,
     >,
     mut rpc_command_rx: tokio::sync::mpsc::UnboundedReceiver<RpcProxyCommand>,
+    shutdown: CancellationToken,
 ) -> Result<(), Box<dyn std::error::Error>> {
     info!(
         socket = %ipc_socket_path,
@@ -47,10 +49,18 @@ pub async fn ipc_block_listener(
     let local = tokio::task::LocalSet::new();
     local.run_until(async move {
         loop {
+            if shutdown.is_cancelled() {
+                info!("IPC shutting down while disconnected from Bitcoin Core");
+                return Ok(());
+            }
             let mut health_check_interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
             let mut detailed_stats_interval = tokio::time::interval(tokio::time::Duration::from_secs(100));
             let mut backoff_seconds = 1;
-            let mut shared_client = match SharedBitcoinClient::new(&ipc_socket_path,network).await {
+            let connected = tokio::select! {
+                connected = SharedBitcoinClient::new(&ipc_socket_path, network) => connected,
+                _ = shutdown.cancelled() => continue,
+            };
+            let mut shared_client = match connected {
                 Ok(client) => {
                     info!(socket = %ipc_socket_path, "IPC connection established");
                     client
@@ -58,7 +68,7 @@ pub async fn ipc_block_listener(
                 Err(e) => {
                     error!(socket = %ipc_socket_path, error = %e, "Failed to connect to IPC socket");
                     info!(retry_delay_secs = 10, "Retrying IPC connection");
-                    tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
+                    sleep_or_shutdown(10, &shutdown).await;
                     continue;
                 }
             };
@@ -81,7 +91,10 @@ pub async fn ipc_block_listener(
                         match classify_error(&e) {
                             ErrorKind::Temporary => {
                                 warn!(backoff_secs = %backoff_seconds, error = %e, "Temporary sync check error - retrying");
-                                tokio::time::sleep(tokio::time::Duration::from_secs(backoff_seconds)).await;
+                                if sleep_or_shutdown(backoff_seconds, &shutdown).await {
+                                    drain_and_close(shared_client, &template_cache, &mut block_submission_rx, network).await;
+                                    return Ok(());
+                                }
                                 backoff_seconds = std::cmp::min(backoff_seconds * 2, MAX_BACKOFF);
                                 continue;
                             }
@@ -147,7 +160,11 @@ pub async fn ipc_block_listener(
                 Some(receiver) => receiver,
                 None => {
                     error!(socket = %ipc_socket_path, "Failed to get notification receiver - reconnecting");
-                    tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                    if sleep_or_shutdown(5, &shutdown).await {
+                        drain_and_close(shared_client, &template_cache, &mut block_submission_rx, network).await;
+                        return Ok(());
+                    }
+                    shared_client.shutdown().await.ok();
                     continue;
                 }
             };
@@ -241,68 +258,20 @@ pub async fn ipc_block_listener(
                         }
                     }
 
-                    submission = block_submission_rx.recv() => {
-                    if let Some(submission) = submission {
-                        let crate::stratum::BlockSubmissionRequest {
-                            template_id,
-                            header,
-                            coinbase_transaction,
-                        } = submission;
-                        let block_hash = compute_block_hash(&header, network);
-                        let template_opt = template_cache.lock().await.get(&template_id).cloned();
-
-                        if let Some(ipc_template) = template_opt {
-                            match shared_client
-                                .submit_solution(
-                                    ipc_template,
-                                    header,
-                                    bitcoin::consensus::encode::serialize(&coinbase_transaction),
-                                    template_id.clone(),
-                                    Some(RequestPriority::Critical),
-                                )
-                                .await
-                            {
-                                Ok(result) => {
-                                    if result.success {
-                                        info!(
-                                            template_id = %template_id,
-                                            block_hash = %block_hash,
-                                            "Block ACCEPTED by Bitcoin Core"
-                                        );
-                                    } else {
-                                        error!(
-                                            template_id = %template_id,
-                                            block_hash = %block_hash,
-                                            reason = %result.reason,
-                                            debug = %result.debug,
-                                            "Block REJECTED by Bitcoin Core"
-                                        );
-                                    }
-                                }
-                                Err(e) => {
-                                    error!(
-                                        template_id = %template_id,
-                                        block_hash = %block_hash,
-                                        error = %e,
-                                        "Failed to submit block"
-                                    );
-                                }
-                            }
-                        } else {
-                            // This represents a potentially valid Bitcoin block that cannot be submitted!
-                            // Possible causes:
-                            // - Template expired (cache is full and old template was evicted)
-                            // - Cache overflow (exceeded MAX_CACHED_TEMPLATES limit)
-                            error!(
-                                template_id = %template_id,
-                                block_hash = %block_hash,
-                                cache_size = template_cache.lock().await.len(),
-                                max_cache_size = MAX_CACHED_TEMPLATES,
-                                "Block submission dropped - template not found in cache"
-                            );
+                    // Once Stratum has stopped every sender is gone and `recv` would return
+                    // `None` immediately on each pass; `drain_and_close` empties what is left.
+                    submission = block_submission_rx.recv(), if !block_submission_rx.is_closed() => {
+                        if let Some(submission) = submission {
+                            submit_block(&shared_client, &template_cache, submission, network).await;
                         }
                     }
-                }
+
+                    // Stratum has already stopped, so the queue can only shrink: submit every
+                    // candidate that still builds on the tip before letting go of the channel.
+                    _ = shutdown.cancelled() => {
+                        drain_and_close(shared_client, &template_cache, &mut block_submission_rx, network).await;
+                        return Ok(());
+                    }
 
                     rpc_command = rpc_command_rx.recv() => {
                         if let Some(command) = rpc_command {
@@ -403,13 +372,112 @@ pub async fn ipc_block_listener(
             if should_reconnect {
                 warn!(retry_delay_secs = 5, "Connection lost - reconnecting");
                 shared_client.shutdown().await.ok();
-                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                sleep_or_shutdown(5, &shutdown).await;
             }
         }
         // This line is never reached the function runs until process termination
         #[allow(unreachable_code)]
         Ok::<(), Box<dyn std::error::Error>>(())
     }).await
+}
+
+/// Sleeps for `secs`; returns `true` if `shutdown` fired first.
+async fn sleep_or_shutdown(secs: u64, shutdown: &CancellationToken) -> bool {
+    tokio::select! {
+        _ = tokio::time::sleep(tokio::time::Duration::from_secs(secs)) => false,
+        _ = shutdown.cancelled() => true,
+    }
+}
+
+/// Closes the submission queue, submits every block still in it and shuts the client down.
+/// Stratum has already stopped by now, so the queue can only shrink.
+async fn drain_and_close(
+    shared_client: SharedBitcoinClient,
+    template_cache: &tokio::sync::Mutex<HashMap<TemplateId, Arc<client::BlockTemplate>>>,
+    block_submission_rx: &mut tokio::sync::mpsc::UnboundedReceiver<
+        crate::stratum::BlockSubmissionRequest,
+    >,
+    network: PoolNetwork,
+) {
+    block_submission_rx.close();
+    let mut queued = Vec::new();
+    while let Ok(submission) = block_submission_rx.try_recv() {
+        queued.push(submission);
+    }
+    info!(
+        pending = queued.len(),
+        "IPC shutting down - submitting queued blocks"
+    );
+    for submission in queued {
+        submit_block(&shared_client, template_cache, submission, network).await;
+    }
+    info!("Queued block submissions flushed");
+    shared_client.shutdown().await.ok();
+}
+
+/// Submits one solved block to Bitcoin Core and logs the outcome.
+async fn submit_block(
+    shared_client: &SharedBitcoinClient,
+    template_cache: &tokio::sync::Mutex<HashMap<TemplateId, Arc<client::BlockTemplate>>>,
+    submission: crate::stratum::BlockSubmissionRequest,
+    network: PoolNetwork,
+) {
+    let crate::stratum::BlockSubmissionRequest {
+        template_id,
+        header,
+        coinbase_transaction,
+    } = submission;
+    let block_hash = compute_block_hash(&header, network);
+    let template_opt = template_cache.lock().await.get(&template_id).cloned();
+    let Some(ipc_template) = template_opt else {
+        // This represents a potentially valid Bitcoin block that cannot be submitted!
+        // Possible causes:
+        // - Template expired (cache is full and old template was evicted)
+        // - Cache overflow (exceeded MAX_CACHED_TEMPLATES limit)
+        error!(
+            template_id = %template_id,
+            block_hash = %block_hash,
+            cache_size = template_cache.lock().await.len(),
+            max_cache_size = MAX_CACHED_TEMPLATES,
+            "Block submission dropped - template not found in cache"
+        );
+        return;
+    };
+    match shared_client
+        .submit_solution(
+            ipc_template,
+            header,
+            bitcoin::consensus::encode::serialize(&coinbase_transaction),
+            template_id.clone(),
+            Some(RequestPriority::Critical),
+        )
+        .await
+    {
+        Ok(result) if result.success => {
+            info!(
+                template_id = %template_id,
+                block_hash = %block_hash,
+                "Block ACCEPTED by Bitcoin Core"
+            );
+        }
+        Ok(result) => {
+            error!(
+                template_id = %template_id,
+                block_hash = %block_hash,
+                reason = %result.reason,
+                debug = %result.debug,
+                "Block REJECTED by Bitcoin Core"
+            );
+        }
+        Err(e) => {
+            error!(
+                template_id = %template_id,
+                block_hash = %block_hash,
+                error = %e,
+                "Failed to submit block"
+            );
+        }
+    }
 }
 
 /// Retrieves block template

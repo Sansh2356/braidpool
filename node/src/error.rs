@@ -98,10 +98,16 @@ pub enum DBErrors {
         error: String,
         url: String,
     },
+    DatabaseUnusable {
+        error: String,
+    },
 }
 impl fmt::Display for DBErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            DBErrors::DatabaseUnusable { error } => {
+                write!(f, "Database unusable - {}", error)
+            }
             DBErrors::ConnectionUrlNotParsed { error, url } => {
                 write!(f,"Connection URL - {:?} could not be parsed for building connection configuration and initializing connection due to - {:?}",url,error)
             }
