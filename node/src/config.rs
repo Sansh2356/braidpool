@@ -8,11 +8,12 @@ use std::fs;
 use std::str::FromStr;
 #[derive(Deserialize, Serialize, Clone)]
 pub struct NetworkConfig {
-    //Address to which the current braidpool node will bind to
+    // Address to which the current braidpool node will bind to
     pub listen_address: String,
-    //peer nodes to be added subscribed to the same topic
+    // peer nodes to be added subscribed to the same topic
     pub peer_nodes: Vec<String>,
 }
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BitcoinConfig {
     pub network: bitcoin::Network,
@@ -22,10 +23,12 @@ pub struct BitcoinConfig {
     pub bitcoind_ip: String,
     pub cookie_path: String,
 }
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BraidDirectoryConfig {
     pub path: String,
 }
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BraidpoolConfig {
     pub braidnetwork_config: NetworkConfig,
@@ -33,11 +36,13 @@ pub struct BraidpoolConfig {
     pub braid_directory: BraidDirectoryConfig,
     pub braid_rpc_config: BraidRpcConfig,
 }
+
 #[derive(Serialize, Deserialize, Clone)]
-//Rpc server configuration
+// Rpc server configuration
 pub struct BraidRpcConfig {
     pub rpc_server_addr: String,
 }
+
 impl Default for BraidRpcConfig {
     fn default() -> Self {
         BraidRpcConfig {
@@ -45,6 +50,7 @@ impl Default for BraidRpcConfig {
         }
     }
 }
+
 #[allow(dead_code)]
 impl BraidpoolConfig {
     pub fn load_from_config_file(path: &str) -> BraidpoolConfig {
@@ -58,10 +64,12 @@ impl BraidpoolConfig {
 
         config
     }
+
     pub fn with_listen_address(mut self, listen_address: String) -> Self {
         self.braidnetwork_config.listen_address = listen_address;
         return self;
     }
+
     pub fn with_peer_nodes(mut self, peers: Vec<String>) -> Self {
         self.braidnetwork_config.peer_nodes = peers;
         self

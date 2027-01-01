@@ -1,4 +1,4 @@
-#Virtual workspace not creating a root package along with workspace as not needed .
+# Virtual workspace not creating a root package along with workspace as not needed .
 [workspace]
 members = ["node", "braidpool-cli", "braidpool-common", "dashboard/miner-api-rs"]
 resolver = "3"

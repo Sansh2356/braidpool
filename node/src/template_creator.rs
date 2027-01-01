@@ -210,9 +210,9 @@ fn build_coinbase_input(
     }
 
     let mut script_data = script_sig_prefix.to_vec();
-    //extranonce starts with 8 assigned to extranonce bytes
-    //therefore the extranonce separator must be before this
-    //TODO KINDLY REVERT IF NOT WORKS
+    // extranonce starts with 8 assigned to extranonce bytes
+    // therefore the extranonce separator must be before this
+    // TODO KINDLY REVERT IF NOT WORKS
     script_data.push(EXTRANONCE_SEPARATOR.len() as u8);
     script_data.extend_from_slice(&EXTRANONCE_SEPARATOR);
     script_data.push(pool_bytes.len() as u8);

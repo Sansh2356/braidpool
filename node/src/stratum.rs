@@ -85,6 +85,7 @@ pub struct BlockTemplate {
     pub height: bitcoin::absolute::Height,
     pub default_witness_commitment: Option<Witness>,
 }
+
 impl Default for BlockTemplate {
     fn default() -> Self {
         Self {
@@ -111,6 +112,7 @@ impl Default for BlockTemplate {
         }
     }
 }
+
 #[derive(Debug, Clone)]
 /// Configuration parameters for the Stratum server.
 ///
@@ -140,7 +142,7 @@ impl Default for StratumServerConfig {
     fn default() -> Self {
         Self {
             hostname: String::from("0.0.0.0"),
-            //Placeholders can be changed in default
+            // Placeholders can be changed in default
             start_difficulty: 1,
             minimum_difficulty: 1,
             maximum_difficulty: None,
@@ -151,6 +153,7 @@ impl Default for StratumServerConfig {
         }
     }
 }
+
 /// Represents a standard `Client → Server` Stratum request.
 ///
 /// Covers common methods such as:
@@ -163,22 +166,24 @@ pub struct StandardRequest {
     pub method: String,
     pub params: serde_json::Value,
 }
+
 /// Possible responses from the Stratum server.
 ///
 /// Encapsulates both standard JSON-RPC responses and
 /// protocol-specific responses such as difficulty suggestions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum StratumResponses {
-    //For standard requests
+    // For standard requests
     StandardResponse {
         std_response: StandardResponse,
     },
-    //For difficulty request since it is `notified request` not necessarily and stratum supported method
+    // For difficulty request since it is `notified request` not necessarily and stratum supported method
     SuggestDifficultyResponse {
         suggest_difficulty_resp: SuggestDifficultyResponse,
     },
     PendingUpstreamResponse,
 }
+
 /// Response represents a Stratum response message from the server to the client
 /// We use Value in result to allow for different types of responses.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,6 +192,7 @@ pub struct StandardResponse {
     pub result: Option<Value>,
     pub error: Option<String>,
 }
+
 impl StandardResponse {
     pub fn new_ok(id: Option<u64>, result: Value) -> Self {
         StandardResponse {
@@ -196,12 +202,14 @@ impl StandardResponse {
         }
     }
 }
-///`Notfication` method responses specific to `mining.notify` and `mining.set_difficulty` responses
+
+/// `Notfication` method responses specific to `mining.notify` and `mining.set_difficulty` responses
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobNotificationResponse {
     pub method: String,
     pub params: serde_json::Value,
 }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SuggestDifficultyResponse {
     pub method: String,
@@ -224,15 +232,15 @@ pub struct ShareCounters {
 /// Populated during `mining.subscribe`, `mining.configure`, or `mining.authorize`.
 #[derive(Debug, Clone)]
 pub struct DownstreamClient {
-    ///Authorized or not
+    /// Authorized or not
     pub authorized: bool,
-    ///Downstream miner IP
+    /// Downstream miner IP
     pub downstream_ip: String,
     /// Did the mine subscribe already
     pub subscribed: bool,
-    ///Diffculty suggested or not
+    /// Diffculty suggested or not
     pub suggest_difficulty_done: bool,
-    ///Configuration done so that all the phases are tracked and thus template can be supplied to downstream
+    /// Configuration done so that all the phases are tracked and thus template can be supplied to downstream
     pub channel_configured: bool,
     /// The unique identifier assigned to this downstream connection/channel.
     connection_id: u32,
@@ -241,8 +249,8 @@ pub struct DownstreamClient {
     // Stores the extranonce commitment history for audit mode
     pub extranonce_history: VecDeque<Vec<u8>>,
     /// `extranonce1` to be sent to the Downstream in the SV1 `mining.subscribe` message response.
-    //extranonce1: Vec<u8>,
-    //extranonce2_size: usize,
+    // extranonce1: Vec<u8>,
+    // extranonce2_size: usize,
     /// Version rolling mask bits `HexU32Be` used in case of considering SV2 for cross checking purposes
     version_rolling_mask: Option<String>,
     /// Minimum version rolling mask bits size
@@ -271,6 +279,7 @@ pub struct DownstreamClient {
     /// Accepted, stale, and invalid share counts for this connection.
     pub share_counters: ShareCounters,
 }
+
 impl DownstreamClient {
     /// A helper function to keep connection_id immutable after assignment
     pub fn connection_id(&self) -> u32 {
@@ -470,10 +479,10 @@ impl DownstreamClient {
                     }
                 }
                 //Sending the initial latest available template to the recently subscribed and authorized
-                //downstream connection
+                // downstream connection
                 if self.authorized == true
                     && self.subscribed == true
-                    //TODO:Updating our rust_cpuminer according to these 
+                    // TODO:Updating our rust_cpuminer according to these
                     // && self.channel_configured == true
                     // && self.suggest_difficulty_done == true
                     && method != "mining.submit"
@@ -515,6 +524,7 @@ impl DownstreamClient {
             }
         }
     }
+
     /// Handles a `mining.submit` request from a downstream miner.
     ///
     /// Validates the submitted share by:
@@ -683,7 +693,7 @@ impl DownstreamClient {
 
         let rolled_version_bits: Option<&str> = param_array.get(5).and_then(|v| v.as_str());
 
-        //Acquiring lock on the mining map and fetching the submitted job from the memory
+        // Acquiring lock on the mining map and fetching the submitted job from the memory
         let (submitted_job, template_id) = {
             let job_mapping = global_job_store.lock().await;
 
@@ -778,10 +788,10 @@ impl DownstreamClient {
             }
         };
 
-        //Building the coinbase and then eventually the block and testing for the validation against the
-        //mainnet/regtest/cpunet/testnet difficulty or the weakshare local difficulty .
+        // Building the coinbase and then eventually the block and testing for the validation against the
+        // mainnet/regtest/cpunet/testnet difficulty or the weakshare local difficulty .
         let extranonce_1_hex = hex::encode(self.extranonce1.clone());
-        //Reconstructing the entire coinbase with miner submission and extranonce 1
+        // Reconstructing the entire coinbase with miner submission and extranonce 1
         let coinbase_tx_hex = format!(
             "{}{}{}{}",
             submitted_job.coinbase1,
@@ -817,7 +827,7 @@ impl DownstreamClient {
             }
         };
 
-        //computing merkle new merkle path due to updated coinbase transaction
+        // computing merkle new merkle path due to updated coinbase transaction
         let mut merkle_branches_bytes: Vec<Vec<u8>> = Vec::new();
         for merkle_branch in submitted_job.coinbase_merkle_path.clone() {
             let mut merkle_branch_bytes: [u8; 32] = [0u8; 32];
@@ -831,10 +841,10 @@ impl DownstreamClient {
         }
         let merkle_root_bytes =
             calculate_merkle_root(coinbase_tx.compute_txid(), merkle_branches_bytes.as_slice());
-        //Computing the newly constructed merkle root via the merkle path
+        // Computing the newly constructed merkle root via the merkle path
         let merkle_root = TxMerkleNode::from_byte_array(merkle_root_bytes);
 
-        //Applying version mask received during mining.configure
+        // Applying version mask received during mining.configure
         // Job version
         let header_version =
             bitcoin::block::Version::to_consensus(submitted_job.blocktemplate.version.clone());
@@ -881,11 +891,11 @@ impl DownstreamClient {
                     error: "version_bits & !mask_version_bits must be equal to Zero".to_string(),
                 });
             }
-            //According to BIP 310 can be seen from extended configurations to downstream during mining.configure
+            // According to BIP 310 can be seen from extended configurations to downstream during mining.configure
             final_masked_version =
                 (header_version & !mask_version_bits) | (version_bits & mask_version_bits);
         }
-        //Computing the block header
+        // Computing the block header
         let header = BlockHeader {
             version: bitcoin::blockdata::block::Version::from_consensus(final_masked_version),
             prev_blockhash: submitted_job.blocktemplate.previousblockhash,
@@ -930,7 +940,7 @@ impl DownstreamClient {
             nonce = %nonce_be_hex,
             "Block header fields for submission"
         );
-        //Pushing back the witness comittment
+        // Pushing back the witness comittment
         let witness = match &submitted_job.coinbase_witness_commitment {
             Some(w) => w.to_vec(),
             None => {
@@ -1038,7 +1048,7 @@ impl DownstreamClient {
                 });
             }
         }
-        //Passing both the extranonces for committment in uncommitted metadata
+        // Passing both the extranonces for committment in uncommitted metadata
         let extranonce_2_raw_value = match u64::from_str_radix(extranonce2, 16) {
             Ok(v) => v,
             Err(e) => {
@@ -1702,6 +1712,7 @@ impl DownstreamClient {
             }),
         })
     }
+
     /// Handle the "mining.configure" message ) which handles the initial configuration/negotiation of features in a generic way. So that adding features in the future can be done without a necessity to add new messages to stratum protocol. as per introduced in BIP 310 - https://en.bitcoin.it/wiki/BIP_0310#Request_%22mining.configure%22 .
     ///
     /// Currently, the following extensions are defined:
@@ -1841,10 +1852,10 @@ impl DownstreamClient {
             config = ?config_map,
             "Configuration map processed"
         );
-        //Possible `req_params` under the request sent to server via client
+        // Possible `req_params` under the request sent to server via client
         #[allow(unused)]
         let minimum_difficulty = config_map.get("minimum-difficulty.value").or(None);
-        //Rollable version bits required by downstream
+        // Rollable version bits required by downstream
         // BIP310: the mask is optional and defaults to the full mask "ffffffff".
         let default_version_rolling_mask = json!("ffffffff");
         // Version-rolling params count only when the miner requests the extension.
@@ -1854,7 +1865,7 @@ impl DownstreamClient {
             None if version_rolling_requested => Some(&default_version_rolling_mask),
             _ => None,
         };
-        //Minimum bits rollable of version
+        // Minimum bits rollable of version
         let version_rolling_min_bit_count = config_map
             .get("version-rolling.min-bit-count")
             .filter(|_| version_rolling_requested);
@@ -1877,7 +1888,7 @@ impl DownstreamClient {
                     });
                 }
             };
-            //Intersecting with the bits provided by the pool and miner's suggested one
+            // Intersecting with the bits provided by the pool and miner's suggested one
             // `0x1FFFE000` is a reasonable default as it allows all 16 version bits to be used in `hex`
             rollable_version_bits = Some(u32::from_be_bytes(mask_bytes) & 0x1FFFE000);
         }
@@ -1920,6 +1931,7 @@ impl DownstreamClient {
             },
         })
     }
+
     /// Handles the `mining.subscribe` request as per the Stratum protocol specification.
     ///
     /// This request is used by a mining client to subscribe to a Stratum server
@@ -2033,6 +2045,7 @@ impl DownstreamClient {
         }
     }
 }
+
 /// Represents the Stratum server instance, which maintains configuration
 /// and manages downstream client connections.
 ///
@@ -2051,7 +2064,8 @@ pub struct Server {
     /// Set to true once the 80% capacity warning has fired; re-arms when count drops below threshold.
     capacity_warned: bool,
 }
-///Types for the `mining.notify` jobs to be sent to the fellow connected downstream nodes
+
+/// Types for the `mining.notify` jobs to be sent to the fellow connected downstream nodes
 /// `SendToAll` broadcasts the most recently received `job` to the downstream nodes .
 /// `SendLatestTemplateToNewDownstream` sends the latest available template to the most recent connected node so that
 /// it can start working as soon as it is connected to the stratum service via `braidpool` .
@@ -2077,6 +2091,7 @@ pub enum NotifyCmd {
         new_bead_hash: bitcoin::BlockHash,
     },
 }
+
 /// Represents a `mining.notify` job message in the Stratum protocol.
 ///
 /// This struct contains all the parameters sent by the mining pool to a miner
@@ -2107,7 +2122,8 @@ pub struct JobNotification {
     pub coinbase_witness_commitment: Option<Witness>,
     pub parsed_bits: Option<bitcoin::CompactTarget>,
 }
-///`JobDetails` which are required for tracking of the jobs available to each downstream node
+
+/// `JobDetails` which are required for tracking of the jobs available to each downstream node
 /// which is required during the job validation during `mining.submit` from the downstream node .
 #[derive(Debug, Clone)]
 pub struct JobDetails {
@@ -2116,7 +2132,7 @@ pub struct JobDetails {
     pub coinbase2: String,
     pub coinbase_merkle_path: Vec<String>,
     pub coinbase_witness_commitment: Option<Witness>,
-    //Unix timestamp at which current job was sent to downstream miner
+    // Unix timestamp at which current job was sent to downstream miner
     pub job_sent_time: u32,
     pub is_upstream_job: bool,
 }
@@ -2273,16 +2289,17 @@ impl GlobalJobStore {
     }
 }
 
-///`Notifier` that will serve the purpose of notifying the downstream nodes with the lates available jobs
+/// `Notifier` that will serve the purpose of notifying the downstream nodes with the lates available jobs
 /// for mining to take place via `mining.notify`.
 ///
 pub struct Notifier {
-    ///`IpcGBT` notification receiver whenever new `template` is fethced or tip is updated .
+    /// `IpcGBT` notification receiver whenever new `template` is fethced or tip is updated .
     notification_receiver: mpsc::Receiver<NotifyCmd>,
     /// Global job store shared across all miner connections.
     pub job_store: Arc<Mutex<GlobalJobStore>>,
 }
-///Since the prev_block_hash received in `gbt` is in BigEndian format it must be converted to `Little endian`.
+
+/// Since the prev_block_hash received in `gbt` is in BigEndian format it must be converted to `Little endian`.
 fn _to_little_endian(hex_str: &str) -> String {
     hex_str
         .as_bytes()
@@ -2292,7 +2309,8 @@ fn _to_little_endian(hex_str: &str) -> String {
         .collect::<Vec<&str>>()
         .join("")
 }
-///Since the prev_block_hash received in `gbt` is in BigEndian format it must be converted to `Little endian`.
+
+/// Since the prev_block_hash received in `gbt` is in BigEndian format it must be converted to `Little endian`.
 pub fn reverse_four_byte_chunks(hash_hex: &str) -> Result<String, StratumErrors> {
     if hash_hex.len() != 64 {
         return Err(StratumErrors::PrevHashNotReversed {
@@ -2310,8 +2328,9 @@ pub fn reverse_four_byte_chunks(hash_hex: &str) -> Result<String, StratumErrors>
 
     Ok(hex::encode(reversed_bytes))
 }
+
 impl Notifier {
-    ///Spawning a new notifier instance .
+    /// Spawning a new notifier instance .
     pub fn new(
         notification_rx: mpsc::Receiver<NotifyCmd>,
         job_store: Arc<Mutex<GlobalJobStore>>,
@@ -2321,8 +2340,9 @@ impl Notifier {
             job_store,
         }
     }
-    ///Constructing the mining.notify template following the corrsponding attributes to be sent as a job to the downstream miner for
-    ///mining to take place .
+
+    /// Constructing the mining.notify template following the corrsponding attributes to be sent as a job to the downstream miner for
+    /// mining to take place .
     ///
     /// **Job ID**. This is included when miners submit a results so work can be matched with proper transactions.
     ///
@@ -2378,8 +2398,8 @@ impl Notifier {
             coinbase = ?coinbase_transaction,
             "Deserialized coinbase"
         );
-        //For splitting of the coinbase we check for the extranonce_seperator we had inserted while reconstructing the coinbase during the
-        //fetching of the template via IPC .
+        // For splitting of the coinbase we check for the extranonce_seperator we had inserted while reconstructing the coinbase during the
+        // fetching of the template via IPC .
         let separator_pos = match deserialized_coinbase
             .as_slice()
             .windows(EXTRANONCE1_SIZE + EXTRANONCE2_SIZE)
@@ -2410,8 +2430,8 @@ impl Notifier {
             merkle_branches = ?merkle_branches,
             "Merkle branches are"
         );
-        //Stratum accepts the prev block hash to be in little endian instead of big endian
-        //therefore byte by byte reversal is required here .
+        // Stratum accepts the prev block hash to be in little endian instead of big endian
+        // therefore byte by byte reversal is required here .
         let prev_block_hash = notified_template.previousblockhash.to_string();
         let prev_block_hash_little_endian = match reverse_four_byte_chunks(prev_block_hash.as_str())
         {
@@ -2423,18 +2443,18 @@ impl Notifier {
         let bitcoin_block_version = notified_template.version.to_consensus();
         let bits = notified_template.bits;
         let time = notified_template.curtime;
-        //Adding support for segwit coinbase
+        // Adding support for segwit coinbase
         Ok(JobNotification {
             job_id: template_id.to_string(),
             prevhash: prev_block_hash_little_endian,
             coinbase1: coinbase_1,
             coinbase2: coinbase_2,
             merkle_branches: merkle_branches,
-            //converting the i32 version to hex string
+            // converting the i32 version to hex string
             version: hex::encode(bitcoin_block_version.to_be_bytes()),
-            //String is acceptable
+            // String is acceptable
             nbits: format!("{:08x}", bits.to_consensus()),
-            //ntime is to be hex encoded
+            // ntime is to be hex encoded
             ntime: hex::encode(time.to_be_bytes()),
             clean_jobs: clean_job,
             coinbase_witness_commitment: Some(coinbase_witness_commitment),
@@ -2597,7 +2617,7 @@ impl Notifier {
         debug!("Stratum notifier task started");
         while let Some(notification_command) = self.notification_receiver.recv().await {
             match notification_command {
-                //Whenever a new template is received it is broadcasted across all the downstream nodes connected .
+                // Whenever a new template is received it is broadcasted across all the downstream nodes connected .
                 NotifyCmd::SendToAll {
                     template,
                     merkle_branch_coinbase,
@@ -3229,7 +3249,7 @@ pub enum ControlMsg {
     UpdateExtranonce(Vec<u8>),
 }
 
-///Connection information associated with each downstream peer associated along with the mapped `Sender_channel` for sending downstream responses and communication.
+/// Connection information associated with each downstream peer associated along with the mapped `Sender_channel` for sending downstream responses and communication.
 #[derive(Debug, Clone)]
 pub struct ConnectionInfo {
     pub connection_id: u32,
@@ -3529,9 +3549,9 @@ impl ConnectionMapping {
         );
     }
 }
-//Containing all the functionality for a stratum service
+// Containing all the functionality for a stratum service
 impl Server {
-    ///`Spawning` new stratum server along with custom_config or default config .
+    /// `Spawning` new stratum server along with custom_config or default config .
     pub fn new(
         server_config: StratumServerConfig,
         connection_mapping_arc: Arc<RwLock<ConnectionMapping>>,
@@ -3548,6 +3568,7 @@ impl Server {
             capacity_warned: false,
         }
     }
+
     /// Starts and runs the Stratum server, handling incoming miner connections.
     ///
     /// This asynchronous function continuously listens on the provided `TcpListener`
@@ -3626,8 +3647,8 @@ impl Server {
                                 self.capacity_warned = false;
                             }
                         }
-                 //shared ownership across all tasks and spawning a seperate downstream for each new connection
-                 let self_ = Arc::new(Mutex::new(DownstreamClient::new(self.network)));
+                        // shared ownership across all tasks and spawning a seperate downstream for each new connection
+                        let self_ = Arc::new(Mutex::new(DownstreamClient::new(self.network)));
                         let (connection_id, connection_id_hex) = {
                             let mut client = self_.lock().await;
                     if let Some(ref submission_tx) = self.block_submission_tx {
@@ -3767,14 +3788,14 @@ impl Server {
                                 share_counters: ShareCounters::default(),
                             }));
 
-                         //Notification sender to the `Notifier` task
+                         // Notification sender to the `Notifier` task
                          let notification_sender = notification_sender.clone();
-                         //Communication bridge between swarm and stratum service
+                         // Communication bridge between swarm and stratum service
                          let swarm_handler_arc_ref = Arc::clone(&swarm_handler);
-                         //downstream channel for server2client communication to take place
+                         // downstream channel for server2client communication to take place
                          let (downstream_tx,mut downstream_rx) = mpsc::channel(DOWNSTREAM_CHANNEL_CAPACITY);
                          let (control_tx, control_rx) = mpsc::channel(10);
-                         //adding the new connection to the connection map
+                         // adding the new connection to the connection map
                          self.downstream_connection_mapping
                                     .write()
                                     .await
@@ -3829,7 +3850,7 @@ impl Server {
 
                                 });
                             }
-                            Err(error)=>{
+                            Err(error) => {
                                 info!(
                                     connection_id = %connection_id_hex,
                                     error = ?error,
@@ -3877,9 +3898,9 @@ impl Server {
         mut control_rx: mpsc::Receiver<ControlMsg>,
     ) -> Result<(), Box<StratumErrors>> {
         const MAX_LINE_LENGTH: usize = 2_usize.pow(16);
-        //It can be excessively inefficient to work directly with a AsyncRead instance. A BufReader performs large, infrequent reads on the underlying AsyncRead and maintains an in-memory buffer of the results.
+        // It can be excessively inefficient to work directly with a AsyncRead instance. A BufReader performs large, infrequent reads on the underlying AsyncRead and maintains an in-memory buffer of the results.
         let reader = BufReader::new(stream_reader);
-        //reading incoming stream frame by frame
+        // reading incoming stream frame by frame
         let mut framed = FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_LINE_LENGTH));
         let connection_id_hex = {
             let client = downstream_client.lock().await;
@@ -4032,9 +4053,10 @@ impl Server {
         Ok(())
     }
 }
+
 #[allow(dead_code, unused)]
 #[cfg(test)]
-//Unit tests specific to stratum service
+// Unit tests specific to stratum service
 mod test {
     use std::{collections::HashMap, str::FromStr, sync::Arc, time::Duration, time::Instant};
 
@@ -4362,6 +4384,7 @@ mod test {
         let parsed: serde_json::Value = serde_json::from_str(response_line.trim()).unwrap();
         println!("Parsed response: {:?}", parsed);
     }
+
     #[tokio::test]
     async fn test_mining_authorize_response() {
         let ibd_or_not: AtomicBool = AtomicBool::new(false);
@@ -4420,6 +4443,7 @@ mod test {
         assert!(response["result"].is_boolean());
         assert_eq!(response["result"], true);
     }
+
     #[tokio::test]
     async fn test_mining_set_difficulty_response() {
         let ibd_or_not: AtomicBool = AtomicBool::new(false);
@@ -4471,6 +4495,7 @@ mod test {
         let response: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(response["method"], "mining.set_difficulty");
     }
+
     #[tokio::test]
     async fn test_invalid_json() {
         let ibd_or_not: AtomicBool = AtomicBool::new(false);
@@ -4876,6 +4901,7 @@ mod test {
             "f5304c7c535061f870374354668bb7087dc26fc39c45ffd0cbdd48c600000000".to_string()
         );
     }
+
     #[test]
     fn test_merkle_root_construction() {
         let coinbase_string_non_segwit = "02000000010000000000000000000000000000000000000000000000000000000000000000ffffffff170305190408ac53db1b00000000094272616964706f6f6cffffffff03c81d039500000000160014af0ce4a33e61762bde14de428440a9def7acc9310000000000000000266a24aa21a9edac3e72f41e3e7cda29fa3e372e7209108db9c2b2bff9e7b51fdffb10b89a9e4300000000000000002a6a286272616964706f6f6c5f626561645f6d657461646174615f686173685f333262010203040506070800000000";

@@ -35,7 +35,7 @@ impl Default for BeadSyncConfig {
     }
 }
 #[derive(NetworkBehaviour)]
-//Custom behaviour for braidpool
+// Custom behaviour for braidpool
 pub struct BraidPoolBehaviour {
     pub kademlia: kad::Behaviour<MemoryStore>,
     pub identify: identify::Behaviour,
@@ -50,18 +50,18 @@ pub struct ResponseChannelClosed;
 
 impl BraidPoolBehaviour {
     pub fn new(local_key: &Keypair) -> Result<BraidPoolBehaviour, Box<dyn Error>> {
-        //initializing the store for kademlia based DHT
+        // initializing the store for kademlia based DHT
         let store = MemoryStore::new(local_key.public().to_peer_id());
-        //custom kademlia protocol
+        // custom kademlia protocol
         let mut kad_config = kad::Config::new(KADPROTOCOLNAME);
         kad_config.set_query_timeout(tokio::time::Duration::from_secs(60));
-        //Querying the boot node for finding the neareast neigbor set up for 10 minutes
-        //dynamic value can be changed not to small though
+        // Querying the boot node for finding the neareast neigbor set up for 10 minutes
+        // dynamic value can be changed not to small though
         kad_config.set_periodic_bootstrap_interval(Some(Duration::from_secs(600)));
-        //custom kad configuration
+        // custom kad configuration
         let kademlia_behaviour =
             kad::Behaviour::with_config(local_key.public().to_peer_id(), store, kad_config);
-        //identify protocol configuration
+        // identify protocol configuration
         let identify_config =
             identify::Config::new(IDENTIFYPROTOCOLNAME.to_string(), local_key.public());
         let identify_behaviour = identify::Behaviour::new(identify_config);

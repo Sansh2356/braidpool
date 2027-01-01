@@ -55,6 +55,7 @@ impl Decodable for TimeVec {
         Ok(TimeVec(vec))
     }
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct TxIdVec(pub Vec<Txid>);
 impl Encodable for TxIdVec {
@@ -67,6 +68,7 @@ impl Encodable for TxIdVec {
         Ok(len)
     }
 }
+
 impl Decodable for TxIdVec {
     fn consensus_decode<R: Read + ?Sized>(r: &mut R) -> Result<Self, Error> {
         let len = u64::consensus_decode(r)?;
@@ -78,8 +80,8 @@ impl Decodable for TxIdVec {
     }
 }
 
-//Changing the existing atrributes type mapping for inherit implementation of serializable and
-//deserializable trait
+// Changing the existing atrributes type mapping for inherit implementation of serializable and
+// deserializable trait
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CommittedMetadata {
     pub transaction_ids: TxIdVec,
@@ -88,13 +90,14 @@ pub struct CommittedMetadata {
     pub payout_address: String,
     pub start_timestamp: Time,
     pub comm_pub_key: PublicKey,
-    //minimum possible target > which will be the weak target
+    // minimum possible target > which will be the weak target
     pub min_target: CompactTarget,
-    //the weaker target locally apart from mainnet target ranging between the mainnet target and
-    //minimum possible target
+    // the weaker target locally apart from mainnet target ranging between the mainnet target and
+    // minimum possible target
     pub weak_target: CompactTarget,
     pub miner_ip: String,
 }
+
 impl Default for CommittedMetadata {
     fn default() -> Self {
         Self {
@@ -113,6 +116,7 @@ impl Default for CommittedMetadata {
         }
     }
 }
+
 impl Encodable for CommittedMetadata {
     fn consensus_encode<W: Write + ?Sized>(&self, w: &mut W) -> Result<usize, io::Error> {
         let mut len = 0;

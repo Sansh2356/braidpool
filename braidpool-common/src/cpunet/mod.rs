@@ -1,5 +1,5 @@
 //! Cpunet implementation
-//Referenced - https://github.com/braidpool/rust-bitcoin/tree/cpunet
+// Referenced - https://github.com/braidpool/rust-bitcoin/tree/cpunet
 use bitcoin::{
     bech32,
     block::Header,
@@ -63,6 +63,7 @@ impl Cpunet {
 
         Ok(ScriptBuf::new_witness_program(&witness_program))
     }
+
     /// Returns the block hash.
     pub fn block_hash(header: &Header) -> BlockHash {
         let mut engine = sha256d::Hash::engine();
@@ -139,6 +140,7 @@ mod tests {
             Err(CpunetAddressError::WrongNetwork { .. })
         ));
     }
+
     #[test]
     fn compute_genesis_hash_cpunet() {
         let mut cpunet_genesis_block = genesis_block(Params::TESTNET4);

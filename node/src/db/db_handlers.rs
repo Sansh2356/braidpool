@@ -20,30 +20,30 @@ pub const BATCH_INSERT_THRESHOLD: usize = 500;
 pub const FETCH_BEAD_BATCH_SIZE: u32 = 50;
 /// Attempts for one batch insert before its failure is reported to the sender.
 pub const DB_INSERT_RETRIES: u32 = 3;
-//Bulk insertion sub-queries
+// Bulk insertion sub-queries
 const BULK_INSERT_BEADS: &str =
-    "INSERT INTO bead (id, hash, nVersion, hashPrevBlock, hashMerkleRoot, nTime, 
-        nBits, nNonce, payout_address, start_timestamp, comm_pub_key, min_target, 
-        weak_target, miner_ip, extranonce1, extranonce2, broadcast_timestamp, signature) 
-    SELECT 
-        json_extract(value, '$.id'), 
-        unhex(json_extract(value, '$.hash')), 
-        json_extract(value, '$.nVersion'), 
-        unhex(json_extract(value, '$.hashPrevBlock')), 
-        unhex(json_extract(value, '$.hashMerkleRoot')), 
-        json_extract(value, '$.nTime'), 
-        json_extract(value, '$.nBits'), 
+    "INSERT INTO bead (id, hash, nVersion, hashPrevBlock, hashMerkleRoot, nTime,
+        nBits, nNonce, payout_address, start_timestamp, comm_pub_key, min_target,
+        weak_target, miner_ip, extranonce1, extranonce2, broadcast_timestamp, signature)
+    SELECT
+        json_extract(value, '$.id'),
+        unhex(json_extract(value, '$.hash')),
+        json_extract(value, '$.nVersion'),
+        unhex(json_extract(value, '$.hashPrevBlock')),
+        unhex(json_extract(value, '$.hashMerkleRoot')),
+        json_extract(value, '$.nTime'),
+        json_extract(value, '$.nBits'),
         json_extract(value, '$.nNonce'),
         unhex(json_extract(value, '$.payout_address')),
         json_extract(value, '$.start_timestamp'),
-        unhex(json_extract(value, '$.comm_pub_key')), 
-        json_extract(value, '$.min_target'), 
-        json_extract(value, '$.weak_target'), 
-        json_extract(value, '$.miner_ip'), 
-        json_extract(value, '$.extranonce1'), 
-        json_extract(value, '$.extranonce2'), 
-        json_extract(value, '$.broadcast_timestamp'), 
-        unhex(json_extract(value, '$.signature')) 
+        unhex(json_extract(value, '$.comm_pub_key')),
+        json_extract(value, '$.min_target'),
+        json_extract(value, '$.weak_target'),
+        json_extract(value, '$.miner_ip'),
+        json_extract(value, '$.extranonce1'),
+        json_extract(value, '$.extranonce2'),
+        json_extract(value, '$.broadcast_timestamp'),
+        unhex(json_extract(value, '$.signature'))
     FROM json_each(?);";
 const BULK_INSERT_TRANSACTIONS: &str = "INSERT INTO Transactions (bead_id, idx, txid) 
     SELECT json_extract(value, '$.bead_id'), 
@@ -51,24 +51,25 @@ const BULK_INSERT_TRANSACTIONS: &str = "INSERT INTO Transactions (bead_id, idx, 
         unhex(json_extract(value, '$.txid')) 
     FROM json_each(?);";
 
-const BULK_INSERT_RELATIVES: &str = "INSERT INTO Relatives (child, parent) 
-    SELECT json_extract(value, '$.child'), json_extract(value, '$.parent') 
+const BULK_INSERT_RELATIVES: &str = "INSERT INTO Relatives (child, parent)
+    SELECT json_extract(value, '$.child'), json_extract(value, '$.parent')
     FROM json_each(?);";
 
 const BULK_INSERT_PARENT_TIMESTAMPS: &str =
     "INSERT INTO ParentTimestamps (parent, child, timestamp, idx) 
-    SELECT json_extract(value, '$.parent'), json_extract(value, '$.child'), 
+    SELECT json_extract(value, '$.parent'), json_extract(value, '$.child'),
         json_extract(value, '$.timestamp'), json_extract(value, '$.idx') 
     FROM json_each(?);";
 #[derive(Debug)]
 pub struct DBHandler {
-    //Query receiver inherit to handler only
+    // Query receiver inherit to handler only
     receiver: Receiver<BraidpoolDBTypes>,
-    //Shared across tasks for accessing DB after contention using `Mutex`
+    // Shared across tasks for accessing DB after contention using `Mutex`
     pub db_connection_pool: Pool<Sqlite>,
     /// Network used for computing bead hashes
     pub network: PoolNetwork,
 }
+
 impl DBHandler {
     pub async fn new(
         datadir: &Path,
@@ -378,6 +379,7 @@ impl DBHandler {
 
         Ok(())
     }
+
     /// [`Self::insert_beads_batch`] with a bounded retry. Each attempt is one
     /// transaction that rolls back on failure.
     async fn insert_beads_batch_retrying(
@@ -403,7 +405,7 @@ impl DBHandler {
         }
     }
 
-    //Individual insertion operations
+    // Individual insertion operations
     pub async fn insert_query_handler(&mut self) {
         debug!("Query handler task started");
         while let Some(query_request) = self.receiver.recv().await {
@@ -436,7 +438,7 @@ impl DBHandler {
         }
     }
 }
-//Fetching beads in batch
+// Fetching beads in batch
 pub async fn fetch_beads_in_batch(
     db_pool: &Pool<Sqlite>,
     batch_size: u32,
@@ -698,7 +700,7 @@ fn build_bead_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<Bead, DBErrors> 
 
     Ok(bead)
 }
-//Fetching single bead
+// Fetching single bead
 pub async fn fetch_bead_by_bead_hash(
     db_connection_arc: &Pool<Sqlite>,
     bead_hash: BlockHash,
@@ -828,7 +830,7 @@ pub async fn fetch_bead_by_bead_hash(
             });
         }
     };
-    //Fetching parent timestamps from DB
+    // Fetching parent timestamps from DB
     let parent_timestamp_rows = match sqlx::query(
         "SELECT parent, child, timestamp FROM ParentTimestamps WHERE child = ? ORDER BY idx",
     )
@@ -848,7 +850,7 @@ pub async fn fetch_bead_by_bead_hash(
     for parent_beads in parent_timestamp_rows {
         let parent_timestamp = parent_beads.get::<u32, _>("timestamp");
         let parent_bead_id = parent_beads.get::<i64, _>("parent");
-        //Fetching parent_bead from DB
+        // Fetching parent_bead from DB
         let parent_bead_hash_raw_bytes = match sqlx::query("SELECT  hash FROM Bead WHERE id = ?")
             .bind(parent_bead_id)
             .fetch_one(&*db_connection_arc)
@@ -911,6 +913,7 @@ pub async fn fetch_bead_by_bead_hash(
 
     Ok(Some(fetched_bead))
 }
+
 #[cfg(test)]
 #[allow(unused)]
 pub mod test {

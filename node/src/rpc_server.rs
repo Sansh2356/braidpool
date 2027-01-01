@@ -308,6 +308,7 @@ impl RpcServerImpl {
         Arc::clone(&self.dashboard_events)
     }
 }
+
 #[async_trait]
 impl RpcServer for RpcServerImpl {
     async fn get_bead(&self, bead_hash: String) -> Result<Bead, ErrorObjectOwned> {

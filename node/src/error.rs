@@ -1,4 +1,4 @@
-//All braidpool specific errors are defined here
+// All braidpool specific errors are defined here
 use crate::stratum::{BlockTemplate, JobDetails};
 use crate::utils::BeadHash;
 use crate::TemplateId;
@@ -7,7 +7,7 @@ use std::{fmt, path::PathBuf};
 use tokio::sync::oneshot;
 
 #[derive(Debug)]
-//Custom error class for handling all the braid consensus errors
+// Custom error class for handling all the braid consensus errors
 pub enum BraidError {
     MissingAncestorWork,
     HighestWorkBeadFetchFailed,
@@ -28,6 +28,7 @@ pub enum BraidError {
         bead: BeadHash,
     },
 }
+
 #[derive(Debug)]
 pub enum BraidRPCError {
     RequestFailed {
@@ -35,19 +36,23 @@ pub enum BraidRPCError {
         source: jsonrpsee::core::ClientError,
     },
 }
+
 #[derive(Debug)]
 pub enum IPCtemplateError {
     TemplateConsumeError,
 }
+
 #[derive(Debug, Clone)]
 pub enum BraidpoolError {
     QueueFull { queue_type: String },
 }
+
 pub enum ErrorKind {
     Temporary,
     ConnectionBroken,
     LogicError,
 }
+
 #[derive(Debug, Clone)]
 pub enum DBErrors {
     TupleNotInserted {
@@ -99,6 +104,7 @@ pub enum DBErrors {
         url: String,
     },
 }
+
 impl fmt::Display for DBErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -163,6 +169,7 @@ impl fmt::Display for DBErrors {
         }
     }
 }
+
 #[derive(Debug)]
 pub enum StratumErrors {
     InvalidMethod {
@@ -248,6 +255,7 @@ pub enum StratumErrors {
         error: String,
     },
 }
+
 pub enum StratumResponseErrors {}
 impl fmt::Display for StratumErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -396,6 +404,7 @@ impl fmt::Display for StratumErrors {
         }
     }
 }
+
 impl std::error::Error for StratumErrors {}
 /// Determines if an error indicates a connection/communication failure
 ///
@@ -467,6 +476,7 @@ impl fmt::Display for BraidpoolError {
         }
     }
 }
+
 impl fmt::Display for BraidRPCError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -480,6 +490,7 @@ impl fmt::Display for BraidRPCError {
         }
     }
 }
+
 impl fmt::Display for BraidError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -507,6 +518,7 @@ impl fmt::Display for BraidError {
         }
     }
 }
+
 impl fmt::Display for IPCtemplateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -516,6 +528,7 @@ impl fmt::Display for IPCtemplateError {
         }
     }
 }
+
 impl std::error::Error for BraidError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -580,4 +593,5 @@ impl fmt::Display for UnsupportedNetworkError {
         )
     }
 }
+
 impl std::error::Error for UnsupportedNetworkError {}

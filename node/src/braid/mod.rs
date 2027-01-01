@@ -18,6 +18,7 @@ pub enum AddBeadStatus {
     BeadAdded { promoted_orphans: Vec<Bead> },
     ParentsNotYetReceived,
 }
+
 #[derive(Debug, Clone)]
 
 pub enum GenesisCheckStatus {
@@ -37,12 +38,12 @@ pub struct Braid {
     pub orphan_beads: Vec<Bead>,
     pub genesis_beads: HashSet<usize>,
     pub bead_index_mapping: HashMap<BeadHash, usize>,
-    //For computing block_hash accordingly
+    // For computing block_hash accordingly
     pub network: PoolNetwork,
 }
 
 impl Braid {
-    ///Initializing the Braid object for keeping track of current state of Braid
+    /// Initializing the Braid object for keeping track of current state of Braid
     pub fn new(genesis_beads: Vec<Bead>, network: PoolNetwork) -> Self {
         let mut beads = Vec::new();
         let mut bead_indices = HashSet::new();
@@ -86,6 +87,7 @@ impl Braid {
         self.bead_index_mapping.clear();
     }
 }
+
 #[allow(unused)]
 impl Braid {
     /// Attempts to extend the braid with the given bead.
@@ -105,7 +107,7 @@ impl Braid {
             };
         }
         // No parents: bad block i.e. the extend will add beads after the genesis
-        //bead is done and the extension of genesis beads to Braid shall be done via Braid::new
+        // bead is done and the extension of genesis beads to Braid shall be done via Braid::new
         if bead.committed_metadata.parents.is_empty() {
             return AddBeadStatus::InvalidBead;
         }
@@ -306,6 +308,7 @@ impl Braid {
             }
         }
     }
+
     pub fn get_beads_after(&self, old_tips: Vec<BeadHash>, limit: usize) -> Option<Vec<Bead>> {
         let old_tips: HashSet<BeadHash> = old_tips.into_iter().collect();
         tracing::warn!(
@@ -383,7 +386,7 @@ pub mod consensus_functions {
     ///
     /// # Arguments
     ///
-    /// * `braid_obj` - A reference to the `Braid` object.  
+    /// * `braid_obj` - A reference to the `Braid` object.
     ///   While not directly used in the logic here, it is included to align with interface expectations or future-proofing.
     ///
     /// * `parents` - A map from bead indices to their parent bead indices.
@@ -405,6 +408,7 @@ pub mod consensus_functions {
         }
         return genesis_bead_indices;
     }
+
     /// Returns the set of **tip beads** from a given Braid object.
     ///
     /// A **tip bead** is defined as a bead that has no children (i.e., no other bead references it as a parent).
@@ -424,8 +428,8 @@ pub mod consensus_functions {
         for parent_bead_idx in parents {
             bead_indices_mapping.insert(*parent_bead_idx.0, 0);
         }
-        //tips are the beads having no childs//
-        //utilizing the passed arguments as of parents instead of the internal braid one
+        // tips are the beads having no childs//
+        // utilizing the passed arguments as of parents instead of the internal braid one
         let current_beads = &braid_obj.beads;
         for bead in current_beads {
             let current_bead_index =
@@ -449,6 +453,7 @@ pub mod consensus_functions {
         }
         tips_indices
     }
+
     /// Reverses the parent mapping of beads to generate a child mapping.
     ///
     /// Given a mapping from each bead to its parent beads (`parents`), this function constructs
@@ -486,6 +491,7 @@ pub mod consensus_functions {
         }
         return bead_children_mapping;
     }
+
     /// Returns the complete set of **child beads** for a given set of bead indices.
     ///
     /// This function computes the immediate children of a set of beads using either a provided
@@ -514,7 +520,7 @@ pub mod consensus_functions {
         for idx in beads_indices {
             parents.insert(*idx, HashSet::new());
         }
-        //values of children beads/mapping is always provided though
+        // values of children beads/mapping is always provided though
         let bead_children_mapping = match children {
             Some(children) => children,
             None => &reverse(braid_obj, &parents),
@@ -597,6 +603,7 @@ pub mod consensus_functions {
 
         return ancestors;
     }
+
     /// Computes and returns the complete set of **ancestors** for all beads up to a given bead
     /// in a Braid DAG (Directed Acyclic Graph).
     ///
@@ -627,13 +634,13 @@ pub mod consensus_functions {
         parents: &HashMap<usize, HashSet<usize>>,
     ) -> &'a mut HashMap<usize, HashSet<usize>> {
         let current_block_idx = braid_obj.bead_index_mapping[&current_block_hash];
-        //if bead entry already exists in the current ancestor mapping
+        // if bead entry already exists in the current ancestor mapping
         if let Some(current_bead_ancestors) = ancestors.get_mut(&current_block_idx) {
             current_bead_ancestors.clear();
             let parents_current_block: &HashSet<usize> = &parents[&current_block_idx];
             current_bead_ancestors.extend(parents_current_block.iter());
         }
-        //if bead entry does not exists in the current ancestor mapping
+        // if bead entry does not exists in the current ancestor mapping
         else {
             let parents_current_block: &HashSet<usize> = &parents[&current_block_idx];
             let mut value_set: HashSet<usize> = HashSet::new();
@@ -660,6 +667,7 @@ pub mod consensus_functions {
 
         return ancestors;
     }
+
     /// Computes the **cohorts** in a Braid DAG, representing layered subgraphs (slices) bounded by graph cuts.
     ///
     /// A **cohort** is a set of bead indices forming a layer where all included beads share the same
@@ -754,10 +762,10 @@ pub mod consensus_functions {
                 for (_key, val) in &ancestor {
                     cohort.extend(val);
                 }
-                //cohort is the superset
+                // cohort is the superset
                 let cohort_intersection_tips: HashSet<&usize> =
                     cohort.intersection(&braid_tips).collect();
-                //if all tips are present in cohort then the size of a.len = braid.tips.len
+                // if all tips are present in cohort then the size of a.len = braid.tips.len
                 if cohort_intersection_tips.len() == braid_tips.len() {
                     head.clear();
                     break;
@@ -779,7 +787,7 @@ pub mod consensus_functions {
                 }
                 if cohort == oldcohort {
                     let set: HashSet<&usize> = tail.intersection(&braid_tips).collect();
-                    //tail contains all the tips
+                    // tail contains all the tips
                     if set.len() == braid_tips.len() {
                         head.clear();
                         cohort.extend(tail.iter());
@@ -799,6 +807,7 @@ pub mod consensus_functions {
         }
         generator
     }
+
     /// Determines and returns the **head** of a given cohort in a Braid DAG.
     ///
     /// The head of a cohort is the set of beads that immediately follow the given cohort
@@ -841,6 +850,7 @@ pub mod consensus_functions {
 
         return tail;
     }
+
     /// Returns the **tail** of a given cohort in a Braid DAG.
     ///
     /// The **tail** refers to the immediate set of beads that follow the current cohort,
@@ -873,6 +883,7 @@ pub mod consensus_functions {
 
         return cohort_head(braid_obj, cohort, &childs, Some(parents));
     }
+
     /// Constructs a **sub-braid** from a specified set of bead indices within a Braid DAG.
     ///
     /// A *sub-braid* is defined as the subgraph induced by a subset of beads —
@@ -914,6 +925,7 @@ pub mod consensus_functions {
         }
         return sub_braid;
     }
+
     /// Computes the **descendant work** for each bead in the Braid DAG.
     ///
     /// In Braidpool’s Proof-of-Work (PoW) model, each bead has intrinsic work (e.g., hash difficulty),
@@ -949,8 +961,8 @@ pub mod consensus_functions {
             Some(val) => val,
             None => &reverse(braid_obj, parents),
         };
-        //This is done for increasing the scope
-        //therefore trading of with iteration each time the function is called but it avoids `cloning` which may be expensive
+        // This is done for increasing the scope
+        // therefore trading of with iteration each time the function is called but it avoids `cloning` which may be expensive
         let work: HashMap<usize, BigUint> = parents.keys().map(|&k| (k, BigUint::one())).collect();
         let bead_work = match bead_work_or_not {
             Some(val) => val,
@@ -991,6 +1003,7 @@ pub mod consensus_functions {
         }
         return ret_val;
     }
+
     /// Comparator function for ordering bead indices in Braidpool consensus logic.
     ///
     /// The comparison follows a strict priority:
@@ -1041,6 +1054,7 @@ pub mod consensus_functions {
 
         Ok(Ordering::Equal)
     }
+
     /// Computes the **highest-work path** in the Braid DAG.
     ///
     /// This function identifies the most "valuable" path in terms of cumulative **Proof-of-Work (PoW)**
@@ -1091,27 +1105,27 @@ pub mod consensus_functions {
             descendant_work(braid_obj, parents, Some(children), Some(&bead_work), None);
         let ancestor_work =
             descendant_work(braid_obj, children, Some(parents), Some(&bead_work), None);
-        //getting the genesis beads and for each evaluating the highest
-        //work genesis bead to be included inside the highest work path
+        // getting the genesis beads and for each evaluating the highest
+        // work genesis bead to be included inside the highest work path
         let genesis_beads = genesis(braid_obj, parents);
-        //getting the maxima out of the genesis beads
+        // getting the maxima out of the genesis beads
         let max_gensis_bead = genesis_beads
             .iter()
             .max_by(|a, b| bead_cmp(**a, **b, &descendant_work_braid, &ancestor_work).unwrap())
             .ok_or(HighestWorkBeadFetchFailed)?;
-        //populating the highest work path with indices representing the beads involved from the
-        //entire braid for computation of highest work path
+        // populating the highest work path with indices representing the beads involved from the
+        // entire braid for computation of highest work path
         let mut highest_work_path: Vec<usize> = vec![*max_gensis_bead];
-        //getting the tip beads
+        // getting the tip beads
         let tips_beads: HashSet<usize> = tips(braid_obj, parents);
-        //computing while iterating and processing the previous best nodes and generating all
-        //its corresponding set of childrens for getting further best maximum work path nodes
+        // computing while iterating and processing the previous best nodes and generating all
+        // its corresponding set of childrens for getting further best maximum work path nodes
         while tips_beads.contains(&highest_work_path[highest_work_path.len() - 1]) == false {
             let mut beads_indices: HashSet<usize> = HashSet::new();
             beads_indices.insert(highest_work_path[highest_work_path.len() - 1]);
-            //generating the child sets for the previous best bead
+            // generating the child sets for the previous best bead
             let current_bead_children_set = generation(braid_obj, &beads_indices, Some(children));
-            //getting the maximum via comparator
+            // getting the maximum via comparator
             let max_bead = current_bead_children_set
                 .iter()
                 .max_by(|a, b| bead_cmp(**a, **b, &descendant_work_braid, &ancestor_work).unwrap())
@@ -1156,6 +1170,7 @@ pub mod consensus_functions {
         return check_cohort_ancestors(braid_obj, Some(children), cohort, parents)
             && check_cohort_ancestors(braid_obj, Some(parents), cohort, children);
     }
+
     /// Validates that all ancestors of a given cohort are contained within the cohort itself,
     /// or are part of its "cohort head" (i.e., entry points).
     ///
