@@ -54,7 +54,7 @@ pub struct Cli {
     #[arg(long)]
     pub rpcpass: Option<String>,
 
-    ///Required cli param to be passed during spawning of braidpool-node
+    /// Required cli param to be passed during spawning of braidpool-node
     #[arg(long, required = true)]
     pub network: String,
 

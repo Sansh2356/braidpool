@@ -1,4 +1,4 @@
-//These implementations must be defined under lib.rs as they are required for intergration tests
+// These implementations must be defined under lib.rs as they are required for intergration tests
 use crate::{rpc_server::DashboardEvents, utils::compute_block_hash};
 use bitcoin::{
     consensus::encode::deserialize, ecdsa::Signature, BlockHash, CompactTarget, EcdsaSighashType,
@@ -68,19 +68,23 @@ pub mod utils;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-//Including the capnp modules after building while compiling the workspace.package
+// Including the capnp modules after building while compiling the workspace.package
 pub mod proxy_capnp {
     include!(concat!(env!("OUT_DIR"), "/proxy_capnp.rs"));
 }
+
 pub mod mining_capnp {
     include!(concat!(env!("OUT_DIR"), "/mining_capnp.rs"));
 }
+
 pub mod echo_capnp {
     include!(concat!(env!("OUT_DIR"), "/echo_capnp.rs"));
 }
+
 pub mod common_capnp {
     include!(concat!(env!("OUT_DIR"), "/common_capnp.rs"));
 }
+
 pub mod init_capnp {
     include!(concat!(env!("OUT_DIR"), "/init_capnp.rs"));
 }
@@ -133,7 +137,7 @@ pub const EXTRANONCE1_SIZE: usize = 8;
 
 /// **Length of the extranonce suffix (in bytes).**
 ///
-///These are the rollable bits defined under the extanonce,along with nonce and Version which can be worked upon to produce suitable valid share
+/// These are the rollable bits defined under the extanonce,along with nonce and Version which can be worked upon to produce suitable valid share
 /// being submitted by the miner via `mining.submit` .
 pub const EXTRANONCE2_SIZE: usize = 8;
 /// **Separator between `EXTRANONCE1` and `EXTRANONCE2`.**
@@ -300,17 +304,20 @@ pub async fn ipc_template_consumer(
 
     Ok(())
 }
+
 pub enum SwarmCommand {
     PropagateValidBead { bead_bytes: Vec<u8> },
     //Initiate IBD after waiting for connection_mapping to be populated via peer discovery
     InitiateIBD,
 }
+
 pub struct SwarmHandler {
     pub command_sender: Sender<SwarmCommand>,
     braid_arc: Arc<tokio::sync::RwLock<Braid>>,
     db_command_sender: tokio::sync::mpsc::Sender<BraidpoolDBTypes>,
     dashboard_notification_sender: Arc<DashboardEvents>,
 }
+
 impl SwarmHandler {
     pub fn new(
         braid_arc: Arc<tokio::sync::RwLock<Braid>>,
@@ -329,6 +336,7 @@ impl SwarmHandler {
             swarm_stratum_bridge_rx,
         )
     }
+
     pub async fn propagate_valid_bead(
         &mut self,
         candidate_block: bitcoin::Block,
@@ -336,7 +344,7 @@ impl SwarmHandler {
         downstream_client_ip: &str,
         job_sent_timestamp: u32,
         downstream_payout_addr: &str,
-        //TODO: Will be used as seperate entity after altering `uncommitted_metadata`
+        // TODO: Will be used as seperate entity after altering `uncommitted_metadata`
         extranonce_1_raw_value: u64,
     ) -> Result<(), StratumErrors> {
         let candidate_block_header = candidate_block.header;
@@ -347,7 +355,7 @@ impl SwarmHandler {
             .collect();
         let transaction_ids: Vec<Txid> = Vec::from(ids);
         debug!("Broadcasting bead via floodsub");
-        //TODO:Currently temprorary placeholder will be replaced in upcoming PRs
+        // TODO:Currently temprorary placeholder will be replaced in upcoming PRs
         let public_key = "020202020202020202020202020202020202020202020202020202020202020202"
             .parse::<bitcoin::PublicKey>()
             .unwrap();
@@ -373,11 +381,11 @@ impl SwarmHandler {
         }
         debug!(tip_indices = ?braid_data.tips, tip_hashes = ?parent_hash_set,
             "Tips before extending the Braid");
-        //TODO:This will be replaced via the allotted `WeakShareDifficulty` after Difficulty adjustment
+        // TODO:This will be replaced via the allotted `WeakShareDifficulty` after Difficulty adjustment
         let weak_target = CompactTarget::from_unprefixed_hex("1d00ffff").unwrap();
-        //Mindiff
+        // Mindiff
         let min_target = CompactTarget::from_unprefixed_hex("1d00ffff").unwrap();
-        //Job sent time before downstream starts mining
+        // Job sent time before downstream starts mining
         let job_notification_time_val =
             bitcoin::blockdata::locktime::absolute::Time::from_consensus(job_sent_timestamp)
                 .unwrap();
@@ -392,13 +400,13 @@ impl SwarmHandler {
             weak_target: weak_target,
             miner_ip: downstream_client_ip.to_string(),
         };
-        //TODO:This will be either be generated via the `Pubkey` from config parameter from `~/.braidpool`
+        // TODO:This will be either be generated via the `Pubkey` from config parameter from `~/.braidpool`
         let hex = "3046022100839c1fbc5304de944f697c9f4b1d01d1faeba32d751c0f7acb21ac8a0f436a72022100e89bd46bb3a5a62adc679f659b7ce876d83ee297c7a5587b2011c4fcc72eab45";
         let sig = Signature {
             signature: bitcoin::secp256k1::ecdsa::Signature::from_str(hex).unwrap(),
             sighash_type: EcdsaSighashType::All,
         };
-        //Current UNIX timestamp during broadcast of bead
+        // Current UNIX timestamp during broadcast of bead
         let current_system_time = std::time::SystemTime::now();
         let duration_since_epoch = match current_system_time.duration_since(UNIX_EPOCH) {
             Ok(duration) => duration,
@@ -463,7 +471,7 @@ impl SwarmHandler {
                         debug!("No dashboard subscriber for new bead notification - {error}");
                     }
                 }
-                //After validation of the candidate block constructed by the downstream node sending it to swarm for further propogation
+                // After validation of the candidate block constructed by the downstream node sending it to swarm for further propogation
                 match self
                     .command_sender
                     .send(SwarmCommand::PropagateValidBead {

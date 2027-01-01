@@ -120,7 +120,7 @@ pub mod test_utility_functions {
             .enumerate()
             .flat_map(|(cohort_idx, cohort)| cohort.0.iter().map(move |&idx| (idx, cohort_idx)))
             .collect();
-        //constructing actual braid object from file-braid object
+        // constructing actual braid object from file-braid object
         (
             Braid {
                 cohort_map,
@@ -182,6 +182,7 @@ pub mod test_utility_functions {
             }
         }
     }
+
     #[cfg(test)]
     pub struct TestCommittedMetadataBuilder {
         transaction_ids: Vec<Txid>,
@@ -245,14 +246,17 @@ pub mod test_utility_functions {
             self.miner_ip = Some(ip);
             self
         }
+
         pub fn min_target(mut self, min_target: CompactTarget) -> Self {
             self.min_target = Some(min_target);
             self
         }
+
         pub fn weak_target(mut self, weak_target: CompactTarget) -> Self {
             self.weak_target = Some(weak_target);
             self
         }
+
         pub fn build(self) -> CommittedMetadata {
             use crate::committed_metadata::TxIdVec;
 
@@ -273,6 +277,7 @@ pub mod test_utility_functions {
             }
         }
     }
+
     #[cfg(test)]
     pub struct TestBeadBuilder {
         block_header: Option<BlockHeader>,
@@ -317,6 +322,7 @@ pub mod test_utility_functions {
             }
         }
     }
+
     fn generate_random_public_key_string() -> String {
         let secp = &Secp256k1::new();
         let secret_key = SecretKey::new(&mut rand::thread_rng());

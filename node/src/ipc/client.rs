@@ -847,19 +847,24 @@ impl SharedBitcoinClient {
                                 while let Some(next_request) = priority_queue.dequeue() {
                                     let processing_start = Instant::now();
                                     let n = inner_network_ref;
-                                    Self::process_single_request(&bitcoin_client, next_request,n).await;
+                                    Self::process_single_request(&bitcoin_client, next_request, n)
+                                        .await;
                                     let total_time = enqueue_time.elapsed();
                                     let processing_time = processing_start.elapsed();
-                                    let actual_queue_time = total_time.saturating_sub(processing_time);
+                                    let actual_queue_time =
+                                        total_time.saturating_sub(processing_time);
                                     metrics.processed_requests.fetch_add(1, Ordering::Relaxed);
                                     let processing_time_ms = processing_time.as_millis() as usize;
-                                    let current_avg = metrics.avg_processing_time_ms.load(Ordering::Relaxed);
+                                    let current_avg =
+                                        metrics.avg_processing_time_ms.load(Ordering::Relaxed);
                                     let new_avg = if current_avg == 0 {
                                         processing_time_ms
                                     } else {
                                         (current_avg * 9 + processing_time_ms) / 10
                                     };
-                                    metrics.avg_processing_time_ms.store(new_avg, Ordering::Relaxed);
+                                    metrics
+                                        .avg_processing_time_ms
+                                        .store(new_avg, Ordering::Relaxed);
                                     if total_time > Duration::from_millis(1000) {
                                         warn!(
                                             queue_time_ms = actual_queue_time.as_millis(),
@@ -888,7 +893,7 @@ impl SharedBitcoinClient {
                                 None => {
                                     if let Some(ref sender) = external_notification_sender {
                                         let _ = sender.send(BitcoinNotification::ConnectionLost {
-                                            reason: "Notification channel closed".to_string()
+                                            reason: "Notification channel closed".to_string(),
                                         });
                                     }
                                     break;

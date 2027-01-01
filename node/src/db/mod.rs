@@ -28,6 +28,7 @@ impl BeadInsertData {
             bead_id,
         })
     }
+
     pub fn resolve_many<'a>(
         braid: &Braid,
         beads: impl IntoIterator<Item = &'a Bead>,
@@ -79,6 +80,7 @@ pub enum InsertTupleTypes {
         ack: Option<DbAck>,
     },
 }
+
 #[derive(Debug)]
 pub enum BraidpoolDBTypes {
     InsertTupleTypes { query: InsertTupleTypes },

@@ -308,7 +308,7 @@ macro_rules! impl_vec_wrapper {
             ) -> core::result::Result<usize, bitcoin::io::Error> {
                 use bitcoin::consensus::encode::{VarInt};
                 let mut len = 0;
-                 len += VarInt(self.0.len() as u64).consensus_encode(w)?;
+                len += VarInt(self.0.len() as u64).consensus_encode(w)?;
                 for c in self.0.iter() {
                     len += c.consensus_encode(w)?;
                 }
@@ -322,7 +322,8 @@ macro_rules! impl_vec_wrapper {
                 r: &mut R,
             ) -> core::result::Result<$wrapper, bitcoin::consensus::encode::Error> {
                 use bitcoin::consensus::encode::{VarInt};
-                let len = VarInt::consensus_decode(r)?.0 as usize;                  // Limit the initial vec allocation to at most 8,000 bytes, which is
+                let len = VarInt::consensus_decode(r)?.0 as usize;
+                // Limit the initial vec allocation to at most 8,000 bytes, which is
                 // sufficient for most use cases. We don't allocate more space upfront
                 // than this, since `len` is an untrusted allocation capacity. If the
                 // vector does overflow the initial capacity `push` will just reallocate.

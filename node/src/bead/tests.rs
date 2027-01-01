@@ -70,6 +70,7 @@ fn test_serialized_committed_metadata() {
     };
     assert_eq!(deserialized_test, test_committed_metadata);
 }
+
 #[test]
 
 fn test_serialized_uncommitted_metadata() {
@@ -100,6 +101,7 @@ fn test_serialized_uncommitted_metadata() {
     };
     assert_eq!(deserialized_test, test_uncommitted_metadata);
 }
+
 #[test]
 
 fn test_serialized_bead() {
@@ -110,7 +112,7 @@ fn test_serialized_bead() {
     let socket = String::from("127.0.0.1");
     let time_hash_set = TimeVec(Vec::new());
     let parent_hash_set: Vec<BlockHash> = Vec::new();
-    //Adding test txid
+    // Adding test txid
     let test_txid =
         Txid::from_str("8df401c7580ea2491d88d936ed0e16f3e6ea6c3d69eb9d9cf27652696a559e24").unwrap();
     let weak_target = CompactTarget::from_consensus(32);

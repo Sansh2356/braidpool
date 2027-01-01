@@ -414,10 +414,10 @@ pub fn test_genesis1() {
         network: PoolNetwork::Cpunet,
     };
 
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -427,6 +427,7 @@ pub fn test_genesis1() {
     let geneses_bead_indices = genesis(&test_braid, &parents1);
     assert_eq!(geneses_bead_indices, HashSet::from([0]));
 }
+
 #[test]
 pub fn test_genesis2() {
     let test_bead_0 = emit_bead();
@@ -477,10 +478,10 @@ pub fn test_genesis2() {
         ]),
         network: PoolNetwork::Cpunet,
     };
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([]));
@@ -490,6 +491,7 @@ pub fn test_genesis2() {
     let geneses_bead_indices = genesis(&test_braid, &parents1);
     assert_eq!(geneses_bead_indices, HashSet::from([0, 1]));
 }
+
 #[test]
 pub fn test_genesis3() {
     let test_bead_0 = emit_bead();
@@ -553,10 +555,10 @@ pub fn test_genesis3() {
         ]),
         network: PoolNetwork::Cpunet,
     };
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([]));
@@ -664,10 +666,10 @@ pub fn test_tips1() {
         network: PoolNetwork::Cpunet,
     };
 
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -743,10 +745,10 @@ pub fn test_tips2() {
         network: PoolNetwork::Cpunet,
     };
 
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -875,10 +877,10 @@ pub fn test_tips3() {
         ]),
         network: PoolNetwork::Cpunet,
     };
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([]));
@@ -891,6 +893,7 @@ pub fn test_tips3() {
     let tips_bead_indices = tips(&test_braid, &parents1);
     assert_eq!(tips_bead_indices, HashSet::from([3, 4, 5]));
 }
+
 #[test]
 
 pub fn test_reverse() {
@@ -1010,10 +1013,10 @@ pub fn test_reverse() {
         ]),
         network: PoolNetwork::Cpunet,
     };
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([]));
@@ -1033,6 +1036,7 @@ pub fn test_reverse() {
     actual_children_mapping.insert(5, HashSet::new());
     assert_eq!(reverse_children_mapping, actual_children_mapping);
 }
+
 #[test]
 pub fn test_all_ancestors() {
     let ancestors = std::env::current_dir().unwrap();
@@ -1076,6 +1080,7 @@ pub fn test_all_ancestors() {
         }
     }
 }
+
 #[test]
 
 pub fn test_cohorts_parents_1() {
@@ -1143,10 +1148,10 @@ pub fn test_cohorts_parents_1() {
         network: PoolNetwork::Cpunet,
     };
 
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -1244,6 +1249,7 @@ pub fn reverse_cohorts_testcases() {
         );
     }
 }
+
 #[test]
 pub fn test_highest_work_path_1() {
     let test_bead_0 = emit_bead();
@@ -1310,10 +1316,10 @@ pub fn test_highest_work_path_1() {
         network: PoolNetwork::Cpunet,
     };
 
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -1324,6 +1330,7 @@ pub fn test_highest_work_path_1() {
         highest_work_path(&test_braid, &parents1, Some(&test_braid_child_beads), None).unwrap();
     assert_eq!(highest_work_path_bead_indices, Vec::from([0, 1, 2, 3]));
 }
+
 #[test]
 pub fn test_diamond_path_highest_work() {
     let test_bead_0 = emit_bead();
@@ -1409,10 +1416,10 @@ pub fn test_diamond_path_highest_work() {
         ]),
         network: PoolNetwork::Cpunet,
     };
-    //mapping of the indices with set of indices representing its parents
-    //where the key represents the ith indexed bead from self.beads which contains all the beads
-    //belonging to a particular braid and mapping is a set of indices of its parents present in
-    //self.beads
+    // mapping of the indices with set of indices representing its parents
+    // where the key represents the ith indexed bead from self.beads which contains all the beads
+    // belonging to a particular braid and mapping is a set of indices of its parents present in
+    // self.beads
     let mut parents1: HashMap<usize, HashSet<usize>> = HashMap::new();
     parents1.insert(0, HashSet::from([]));
     parents1.insert(1, HashSet::from([0]));
@@ -1514,6 +1521,7 @@ pub fn test_check_cohort_files() {
         }
     }
 }
+
 #[test]
 pub fn test_sub_braids() {
     let ancestors = std::env::current_dir().unwrap();
@@ -1562,6 +1570,7 @@ pub fn test_sub_braids() {
         }
     }
 }
+
 #[test]
 pub fn test_cohort_tail_braids() {
     let ancestors = std::env::current_dir().unwrap();
@@ -1602,6 +1611,7 @@ pub fn test_cohort_tail_braids() {
         }
     }
 }
+
 #[test]
 pub fn test_cohort_head_braids() {
     let ancestors = std::env::current_dir().unwrap();
@@ -1641,6 +1651,7 @@ pub fn test_cohort_head_braids() {
         }
     }
 }
+
 #[test]
 pub fn test_check_work_files() {
     let ancestors = std::env::current_dir().unwrap();

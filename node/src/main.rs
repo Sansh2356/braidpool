@@ -54,11 +54,11 @@ use behaviour::{BraidPoolBehaviour, BraidPoolBehaviourEvent};
 use crate::behaviour::KADPROTOCOLNAME;
 /// Minimum number of connected peers before IBD is triggered.
 const MIN_PEERS_FOR_IBD: usize = 1;
-//boot nodes peerIds
+// boot nodes peerIds
 const BOOTNODES: [&str; 1] = ["12D3KooWG9z8TziaNuYyEcc9FeUC3FTtrEf2XSnSdDpLvx4Jh2w3"];
-//dns NS
+// dns NS
 const SEED_DNS: &str = "/dnsaddr/french.braidpool.net";
-//combined addr for dns resolution and dialing of boot for peer discovery
+// combined addr for dns resolution and dialing of boot for peer discovery
 const ADDR_REFRENCE: &str =
     "/dnsaddr/french.braidpool.net/p2p/12D3KooWG9z8TziaNuYyEcc9FeUC3FTtrEf2XSnSdDpLvx4Jh2w3";
 use tokio::sync::{
@@ -94,22 +94,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "audit mode requires --network mainnet",
         ));
     }
-    //True while the node is performing IBD; cleared (false) by the IBD engine's
-    //`MarkComplete` action. Gates downstream (miner) connections via stratum.
-    //Audit mode never performs IBD, so it starts cleared.
+    // True while the node is performing IBD; cleared (false) by the IBD engine's
+    // `MarkComplete` action. Gates downstream (miner) connections via stratum.
+    // Audit mode never performs IBD, so it starts cleared.
     let ibd_spinlock = Arc::new(AtomicBool::new(!args.audit));
 
     // Resolving datadir or the default datadir if not provided .
     let datadir_path = resolve_datadir(&args.datadir)?;
     // Initializing the braid object with read write lock
-    //for supporting concurrent readers and single writer
+    // for supporting concurrent readers and single writer
     let braid: Arc<RwLock<braid::Braid>> =
         Arc::new(RwLock::new(braid::Braid::new(Vec::from([]), network)));
     let mut optional_db_pool = None;
     let db_tx;
 
     if !args.audit {
-        //Initializing DB and db command handler
+        // Initializing DB and db command handler
         let (mut db_handler, tx) = DBHandler::new(&datadir_path, network).await.map_err(|e| {
             std::io::Error::new(
                 std::io::ErrorKind::Other,
@@ -118,7 +118,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         })?;
         db_tx = tx;
         optional_db_pool = Some(db_handler.db_connection_pool.clone());
-        //Reconstructing local braid upon startup
+        // Reconstructing local braid upon startup
         let db_connection_pool_ref = db_handler.db_connection_pool.clone();
 
         //Starting the `query_handler` task
@@ -175,12 +175,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Using RwLock to allow concurrent reads (RPC server) while swarm handler can write
     let peer_manager_arc = Arc::new(tokio::sync::RwLock::new(PeerManager::new(8)));
 
-    //One will go into the IPC and the other will go to the `notifier`
+    // One will go into the IPC and the other will go to the `notifier`
     let (notification_tx, notification_rx) = mpsc::channel::<NotifyCmd>(1024);
-    //latest available template to be cached for the newest connection until new job is received
+    // latest available template to be cached for the newest connection until new job is received
     let latest_template = Arc::new(Mutex::new(BlockTemplate::default()));
 
-    //latest available template merkle branch
+    // latest available template merkle branch
     let latest_template_merkle_branch = Arc::new(Mutex::new(Vec::new()));
     let mut latest_template_ref = latest_template.clone();
     let mut latest_template_merkle_branch_ref = latest_template_merkle_branch.clone();
@@ -191,14 +191,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let latest_template_merkle_branch_for_ipc = latest_template_merkle_branch.clone();
     let network_for_ipc = network;
 
-    //Connection mapping for all the downstream connection connected to the stratum server
+    // Connection mapping for all the downstream connection connected to the stratum server
     let connection_mapping = Arc::new(tokio::sync::RwLock::new(ConnectionMapping::new()));
     // Clone connection_mapping for RPC server before it's used in async move blocks
     let connection_mapping_for_rpc = Arc::clone(&connection_mapping);
     // Create RPC proxy command channel - sender goes to RPC server, receiver goes to IPC handler
     let (rpc_proxy_tx, rpc_proxy_rx) = tokio::sync::mpsc::unbounded_channel::<RpcProxyCommand>();
     // peer_manager_arc is created above and shared between swarm and RPC server
-    //spawning the rpc server
+    // spawning the rpc server
     let rpc_addr = args.rpc_bind.to_string();
     let bitcoin_rpc_config = BitcoinRpcConfig::from_cli_args(&args).unwrap_or_else(|e| {
         eprintln!("Error: {}", e);
@@ -240,7 +240,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .into());
         }
     };
-    //Communication bridge between stratum and network swarm and swarm commands also, for communicating share population and propogating them further
+    // Communication bridge between stratum and network swarm and swarm commands also, for communicating share population and propogating them further
     let (swarm_handler, mut swarm_command_receiver) = SwarmHandler::new(
         Arc::clone(&braid),
         db_tx.clone(),
@@ -250,7 +250,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     //Swarm command sender
     let swarm_command_sender = swarm_handler.command_sender.clone();
     let swarm_handler_arc = Arc::new(Mutex::new(swarm_handler));
-    //cloning the channel to be sent across different interfaces
+    // cloning the channel to be sent across different interfaces
     let notification_tx_clone = notification_tx.clone();
     //Connection mapping for all the downstream connection connected to the stratum server
     let connection_mapping_for_shutdown = connection_mapping.clone();
@@ -258,9 +258,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let global_job_store = Arc::new(Mutex::new(GlobalJobStore::new(
         node::GLOBAL_JOB_STORE_CAPACITY,
     )));
-    //Intializing `notifier` for mining.notify
+    // Intializing `notifier` for mining.notify
     let mut notifier: Notifier = Notifier::new(notification_rx, Arc::clone(&global_job_store));
-    //Stratum configuration initialization
+    // Stratum configuration initialization
     let stratum_config = StratumServerConfig::default();
     let stratum_bind_address = format!("{}:{}", stratum_config.hostname, args.stratum_port);
     let stratum_listener = tokio::net::TcpListener::bind(&stratum_bind_address).await?;
@@ -272,7 +272,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let (block_submission_tx, block_submission_rx) =
         tokio::sync::mpsc::unbounded_channel::<node::stratum::BlockSubmissionRequest>();
-    //Initializing stratum server
+    // Initializing stratum server
     let mut stratum_server = Server::new(
         stratum_config,
         connection_mapping.clone(),
@@ -794,7 +794,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         info!("Upstream reconnection monitoring active, will auto-reconnect on disconnects");
     }
 
-    //Running the notification service
+    // Running the notification service
     tokio::spawn(async move {
         let _res = notifier
             .run_notifier(
@@ -807,7 +807,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             )
             .await;
     });
-    //Running the stratum service
+    // Running the stratum service
     let spin_lock_ref = ibd_spinlock.clone();
     tokio::spawn(async move {
         let _res = stratum_server
@@ -909,16 +909,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
             format!("Failed to create multiaddress: {}", e),
         )
     })?;
-    //subscribing to the braidpool topic for broadcasting bead_found and other peer_communications belonging to a particular topic
+    // subscribing to the braidpool topic for broadcasting bead_found and other peer_communications belonging to a particular topic
     swarm
         .behaviour_mut()
         .bead_announce
         .subscribe(current_broadcast_topic.clone());
-    //setting the server mode for the kademlia apart from the server
+    // setting the server mode for the kademlia apart from the server
     swarm.behaviour_mut().kademlia.set_mode(Some(Mode::Server));
 
     if !args.audit {
-        //adding the boot nodes for peer discovery
+        // adding the boot nodes for peer discovery
         swarm.listen_on(multi_addr.clone())?;
         for boot_peer in BOOTNODES {
             let peer_id = match boot_peer.parse::<PeerId>() {
@@ -951,7 +951,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         swarm.dial(boot_addr)?;
         info!(address = %ADDR_REFRENCE, "Dialed boot node");
     }
-    //IPC(inter process communication) based `getblocktemplate` and `notification` to send to the downstream via the `cmempoold` architecture
+    // IPC(inter process communication) based `getblocktemplate` and `notification` to send to the downstream via the `cmempoold` architecture
     info!(socket = %args.ipc_socket, "IPC socket path");
 
     // Spawn IPC handler
@@ -1069,426 +1069,542 @@ async fn main() -> Result<(), Box<dyn Error>> {
             'swarm: loop {
                 let mut sync_event: Option<SyncEvent> = None;
                 tokio::select! {
-                  swarm_event = swarm.select_next_some()=>{
-                      match swarm_event{
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Kademlia(
-                              kad::Event::RoutingUpdated {
-                                  peer,
-                                  is_new_peer,
-                                  addresses,
-                                  bucket_range,
-                                  old_peer,
-                              },
-                          )) => {
-                              info!(
-                                  peer = %peer,
-                                  is_new = %is_new_peer,
-                                  addresses = ?addresses,
-                                  bucket = ?bucket_range,
-                                  old_peer = ?old_peer,
-                                  "DHT routing updated"
-                              );
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
-                              floodsub::FloodsubEvent::Subscribed { peer_id, topic },
-                          )) => {
-                              info!(
-                                  peer = ?peer_id,
-                                  topic = ?topic,
-                                  "Peer subscribed to topic"
-                              );
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
-                              floodsub::FloodsubEvent::Unsubscribed { peer_id, topic },
-                          )) => {
-                              info!(
-                                  peer = ?peer_id,
-                                  topic = ?topic,
-                                  "Peer unsubscribed from topic"
-                              );
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
-                              floodsub::FloodsubEvent::Message(message),
-                          )) => {
-                             if args.audit {
-                                 trace!(source = ?message.source, "Audit mode: Ignoring gossip bead");
-                                 continue;
-                             }
-                              debug!(source = ?message.source, size_bytes = %message.data.len(), "Floodsub bead received");
-                              match deserialize::<Bead>(&message.data) {
-                                  Ok(bead) => {
-                                      let outcome = {
-                                          let mut braid_data = braid.write().await;
-                                          ingest_beads(&mut braid_data, std::slice::from_ref(&bead))
-                                      };
-                                      let outcome = match outcome {
-                                          Ok(outcome) => outcome,
-                                          Err(error) => {
-                                              error!(error = ?error, source = ?message.source, "Failed to resolve flooded bead for persistence");
-                                              continue;
-                                          }
-                                      };
-                                      let (added, invalid) = (outcome.added, outcome.invalid);
-                                      if let Some(cmd) = outcome.into_db_command(None) {
-                                          if let Err(error) = db_tx.send(cmd).await {
-                                              error!(err = ?error.0, source = ?message.source, "Failed to persist flooded bead");
-                                          }
-                                      }
-                                      if added > 0 || invalid > 0 {
-                                          let mut peer_manager = peer_manager_arc.write().await;
-                                          for _ in 0..invalid {
-                                              peer_manager.penalize_for_invalid_bead(&message.source);
-                                          }
-                                          if added > 0 {
-                                              peer_manager.update_score(&message.source, added as f64);
-                                          }
-                                      }
-                                      if added > 0 {
-                                          if let Err(error) = dashboard_notifier.new_bead.send(Some(bead)) {
-                                              debug!("No dashboard subscriber for new bead notification - {error}");
-                                          }
-                                      }
-                                  }
-                                  Err(e) => {
-                                      error!(error = %e, "Failed to deserialize flooded bead");
-                                  }
-                              }
-                          }
-                          SwarmEvent::NewListenAddr { address, .. } => {
-                              info!(address = ?address, "P2P listening on address")
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
-                              identify::Event::Sent { peer_id, .. },
-                          )) => {
-                              debug!(peer = ?peer_id, "Sent identify info");
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
-                              identify::Event::Received { peer_id, info,  .. },
-                          )) => {
-                              let info_reference = info.clone();
-                              info!(
-                                  peer = ?peer_id,
-                                  address_count = %info_reference.listen_addrs.len(),
-                                  "Received listen addresses"
-                              );
-                              if info.protocols.iter().any(|p| *p == KADPROTOCOLNAME) {
-                                  for addr in info.listen_addrs {
-                                      info!(address = %addr, "Received address via identify");
-                                  }
-                              } else {
-                                  info!(peer = ?peer_id, "Peer does not support Kademlia");
-                              }
-                              if info_reference
-                                  .clone()
-                                  .protocols
-                                  .iter()
-                                  .any(|p| *p != BEAD_ANNOUNCE_PROTOCOL)
-                              {
-
-                                  info!(
-                                      peer_address = ?info_reference.observed_addr,
-                                      "Peer does not support floodsub"
-                                  );
-                              }
-                              debug!(info = ?info_reference, "Received peer info");
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Kademlia(
-                              kad::Event::OutboundQueryProgressed { result, .. },
-                          )) => match result {
-                              QueryResult::GetClosestPeers(Ok(ok)) => {
-                                  info!(peers = ?ok.peers, peer_count = %ok.peers.len(), "Got closest peers");
-                              }
-                              QueryResult::GetClosestPeers(Err(err)) => {
-                                  error!(error = %err, "Failed to get closest peers");
-                              }
-                             QueryResult::Bootstrap(Ok(BootstrapOk {
-                                 peer, ..
-                             }))=>{
-                                 info!(peer = ?peer, "New peer");
-                             }
-                              _ => info!(result = ?result, "Other DHT query result"),
-                          },
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
-                              identify::Event::Error {
-                                  peer_id,
-                                  error,
-                                  connection_id: _,
-                              },
-                          )) => {
-                              error!(peer = %peer_id, error = ?error, "Identify event error");
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Ping(ping::Event {
-                              peer,
-                              result,
-                              ..
-                          })) => {
-                              match result {
-                                  Ok(latency) => {
-                                      info!(
-                                          peer = %peer,
-                                          latency_ms = %latency.as_millis(),
-                                          "Ping"
-                                      );
-                                {
-                                    let mut peer_manager = peer_manager_arc.write().await;
-                                         peer_manager.update_latency(&peer,latency);
+                    swarm_event = swarm.select_next_some() => {
+                        match swarm_event {
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Kademlia(
+                                kad::Event::RoutingUpdated {
+                                    peer,
+                                    is_new_peer,
+                                    addresses,
+                                    bucket_range,
+                                    old_peer,
+                                },
+                            )) => {
+                                info!(
+                                    peer = %peer,
+                                    is_new = %is_new_peer,
+                                    addresses = ?addresses,
+                                    bucket = ?bucket_range,
+                                    old_peer = ?old_peer,
+                                    "DHT routing updated"
+                                );
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
+                                floodsub::FloodsubEvent::Subscribed { peer_id, topic },
+                            )) => {
+                                info!(
+                                    peer = ?peer_id,
+                                    topic = ?topic,
+                                    "Peer subscribed to topic"
+                                );
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
+                                floodsub::FloodsubEvent::Unsubscribed { peer_id, topic },
+                            )) => {
+                                info!(
+                                    peer = ?peer_id,
+                                    topic = ?topic,
+                                    "Peer unsubscribed from topic"
+                                );
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadAnnounce(
+                                floodsub::FloodsubEvent::Message(message),
+                            )) => {
+                                if args.audit {
+                                    trace!(source = ?message.source, "Audit mode: Ignoring gossip bead");
+                                    continue;
                                 }
-                                  }
-                                  Err(err) => {
-                                      warn!(
-                                          peer = %peer,
-                                          error = %err,
-                                          "Ping failed"
-                                      );
-                                  }
-                              }
-                          }
-                          SwarmEvent::ConnectionEstablished {
-                              peer_id, endpoint, ..
-                          } => {
+                                debug!(source = ?message.source, size_bytes = %message.data.len(), "Floodsub bead received");
+                                match deserialize::<Bead>(&message.data) {
+                                    Ok(bead) => {
+                                        let outcome = {
+                                            let mut braid_data = braid.write().await;
+                                            ingest_beads(
+                                                &mut braid_data,
+                                                std::slice::from_ref(&bead),
+                                            )
+                                        };
+                                        let outcome = match outcome {
+                                            Ok(outcome) => outcome,
+                                            Err(error) => {
+                                                error!(error = ?error, source = ?message.source, "Failed to resolve flooded bead for persistence");
+                                                continue;
+                                            }
+                                        };
+                                        let (added, invalid) = (outcome.added, outcome.invalid);
+                                        if let Some(cmd) = outcome.into_db_command(None) {
+                                            if let Err(error) = db_tx.send(cmd).await {
+                                                error!(err = ?error.0, source = ?message.source, "Failed to persist flooded bead");
+                                            }
+                                        }
+                                        if added > 0 || invalid > 0 {
+                                            let mut peer_manager = peer_manager_arc.write().await;
+                                            for _ in 0..invalid {
+                                                peer_manager
+                                                    .penalize_for_invalid_bead(&message.source);
+                                            }
+                                            if added > 0 {
+                                                peer_manager
+                                                    .update_score(&message.source, added as f64);
+                                            }
+                                        }
+                                        if added > 0 {
+                                            if let Err(error) =
+                                                dashboard_notifier.new_bead.send(Some(bead))
+                                            {
+                                                debug!("No dashboard subscriber for new bead notification - {error}");
+                                            }
+                                        }
+                                    }
+                                    Err(e) => {
+                                        error!(error = %e, "Failed to deserialize flooded bead");
+                                    }
+                                }
+                            }
+                            SwarmEvent::NewListenAddr { address, .. } => {
+                                info!(address = ?address, "P2P listening on address")
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
+                                identify::Event::Sent { peer_id, .. },
+                            )) => {
+                                debug!(peer = ?peer_id, "Sent identify info");
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
+                                identify::Event::Received { peer_id, info, .. },
+                            )) => {
+                                let info_reference = info.clone();
+                                info!(
+                                    peer = ?peer_id,
+                                    address_count = %info_reference.listen_addrs.len(),
+                                    "Received listen addresses"
+                                );
+                                if info.protocols.iter().any(|p| *p == KADPROTOCOLNAME) {
+                                    for addr in info.listen_addrs {
+                                        info!(address = %addr, "Received address via identify");
+                                    }
+                                } else {
+                                    info!(peer = ?peer_id, "Peer does not support Kademlia");
+                                }
+                                if info_reference
+                                    .clone()
+                                    .protocols
+                                    .iter()
+                                    .any(|p| *p != BEAD_ANNOUNCE_PROTOCOL)
+                                {
+                                    info!(
+                                        peer_address = ?info_reference.observed_addr,
+                                        "Peer does not support floodsub"
+                                    );
+                                }
+                                debug!(info = ?info_reference, "Received peer info");
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Kademlia(
+                                kad::Event::OutboundQueryProgressed { result, .. },
+                            )) => match result {
+                                QueryResult::GetClosestPeers(Ok(ok)) => {
+                                    info!(peers = ?ok.peers, peer_count = %ok.peers.len(), "Got closest peers");
+                                }
+                                QueryResult::GetClosestPeers(Err(err)) => {
+                                    error!(error = %err, "Failed to get closest peers");
+                                }
+                                QueryResult::Bootstrap(Ok(BootstrapOk { peer, .. })) => {
+                                    info!(peer = ?peer, "New peer");
+                                }
+                                _ => info!(result = ?result, "Other DHT query result"),
+                            },
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Identify(
+                                identify::Event::Error {
+                                    peer_id,
+                                    error,
+                                    connection_id: _,
+                                },
+                            )) => {
+                                error!(peer = %peer_id, error = ?error, "Identify event error");
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::Ping(ping::Event {
+                                peer,
+                                result,
+                                ..
+                            })) => match result {
+                                Ok(latency) => {
+                                    info!(
+                                        peer = %peer,
+                                        latency_ms = %latency.as_millis(),
+                                        "Ping"
+                                    );
+                                    {
+                                        let mut peer_manager = peer_manager_arc.write().await;
+                                        peer_manager.update_latency(&peer, latency);
+                                    }
+                                }
+                                Err(err) => {
+                                    warn!(
+                                        peer = %peer,
+                                        error = %err,
+                                        "Ping failed"
+                                    );
+                                }
+                            },
+                            SwarmEvent::ConnectionEstablished {
+                                peer_id, endpoint, ..
+                            } => {
+                                // Add the peer to the peer manager
+                                let remote_addr = endpoint.get_remote_address();
+                                swarm
+                                    .behaviour_mut()
+                                    .kademlia
+                                    .add_address(&peer_id, remote_addr.clone());
+                                info!(address = ?remote_addr, "DHT updated with peer address");
+                                swarm
+                                    .behaviour_mut()
+                                    .bead_announce
+                                    .add_node_to_partial_view(peer_id);
 
-                              // Add the peer to the peer manager
-                              let remote_addr = endpoint.get_remote_address();
-                              swarm.behaviour_mut().kademlia.add_address(&peer_id,remote_addr.clone());
-                              info!(address = ?remote_addr, "DHT updated with peer address");
-                              swarm.behaviour_mut()
-                              .bead_announce
-                              .add_node_to_partial_view(peer_id);
-
-                              info!(peer = %peer_id, "Peer added to floodsub mesh");
-                              let ip = remote_addr.iter().find_map(|p| match p {
-                                  libp2p::core::multiaddr::Protocol::Ip4(ip) => {
-                                      Some(std::net::IpAddr::V4(ip))
-                                  }
-                                  libp2p::core::multiaddr::Protocol::Ip6(ip) => {
-                                      Some(std::net::IpAddr::V6(ip))
-                                  }
-                                  _ => None,
-                              });
+                                info!(peer = %peer_id, "Peer added to floodsub mesh");
+                                let ip = remote_addr.iter().find_map(|p| match p {
+                                    libp2p::core::multiaddr::Protocol::Ip4(ip) => {
+                                        Some(std::net::IpAddr::V4(ip))
+                                    }
+                                    libp2p::core::multiaddr::Protocol::Ip6(ip) => {
+                                        Some(std::net::IpAddr::V6(ip))
+                                    }
+                                    _ => None,
+                                });
                                 {
                                     let mut peer_manager = peer_manager_arc.write().await;
                                     peer_manager.add_peer(peer_id, !endpoint.is_dialer(), ip);
                                 }
-                              info!(
-                                 peer_id = ?peer_id,
-                                 remote_addr = ?remote_addr,
-                                 "Connection established to peer"
-                             );
-                              // Trigger IBD once the connected-peer threshold is reached
-                              {
-                                  let connected = peer_manager_arc.read().await.num_connected_peers();
-                                // Triggering IBD wrt to threshold exceeded .
-                                  if !ibd_initiated && connected >= MIN_PEERS_FOR_IBD {
-                                      ibd_initiated = true;
-                                      info!(connected, threshold = MIN_PEERS_FOR_IBD, "Peer threshold reached, initiating IBD");
-                                      if let Err(error) = swarm_command_sender.send(SwarmCommand::InitiateIBD).await {
-                                          error!(error = ?error, "Failed to send IBD initiation command");
-                                      }
-                                  }
-                              }
-                          }
-                          SwarmEvent::ConnectionClosed {
-                              peer_id,
-                              connection_id,
-                              endpoint,
-                              num_established,
-                              cause,
-                          } => {
-                              info!(peer = %peer_id, connection_id = %connection_id, address = %endpoint.get_remote_address(), established = %num_established, cause = ?cause, "Connection closed");
-                              // Remove the peer from the peer manager
-                              {
-                                 let mut peer_manager = peer_manager_arc.write().await;
-                                 peer_manager.remove_peer(&peer_id);
-                              }
-                              swarm
-                                  .behaviour_mut()
-                                  .kademlia
-                                  .remove_address(&peer_id, endpoint.get_remote_address());
-                              if ibd_inflight.map(|(p, _)| p) == Some(peer_id) {
-                                  ibd_inflight = None;
-                                  sync_event = Some(SyncEvent::PeerDisconnected { peer: peer_id });
-                              }
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadSync(
-                              request_response::Event::Message { peer, message, connection_id },
-                          )) => {
-                              debug!(peer = %peer, connection = ?connection_id, "Bead sync message received");
-                              match message {
-                                  request_response::Message::Request { request, channel, .. } => {
-                                    // Refusing to offer beads if not synced .
-                                      let in_ibd = sync_engine.state() != &SyncState::Complete;
-                                      if in_ibd && !braid.read().await.beads.is_empty() {
-                                          debug!(peer = %peer, "Refusing bead sync request while in IBD");
-                                          if swarm.behaviour_mut().respond_with_error(channel, BeadSyncError::Syncing).is_err() {
-                                              warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
-                                              let _ = swarm.disconnect_peer_id(peer);
-                                          }
-                                          continue;
-                                      }
-                                      match request {
-                                          BeadRequest::GetBeads(hashes) => {
-                                              let beads = {
-                                                  let braid_lock = braid.read().await;
-                                                  hashes
-                                                      .iter()
-                                                      .filter_map(|hash| braid_lock.bead_index_mapping.get(hash))
-                                                      .filter_map(|index| braid_lock.beads.get(*index))
-                                                      .cloned()
-                                                      .collect()
-                                              };
-                                              if swarm.behaviour_mut().respond_with_beads(channel, beads).is_err() {
-                                                  warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
-                                                  let _ = swarm.disconnect_peer_id(peer);
-                                              }
-                                          }
-                                          BeadRequest::GetTips => {
-                                              let tips = {
-                                                  let braid_lock = braid.read().await;
-                                                  braid_lock.tips.iter()
-                                                      .filter_map(|index| braid_lock.beads.get(*index))
-                                                      .map(|bead| braid_lock.compute_bead_hash(bead))
-                                                      .collect()
-                                              };
-                                              if swarm.behaviour_mut().respond_with_tips(channel, tips).is_err() {
-                                                  warn!(peer = %peer, "Tips response channel closed, disconnecting the peer");
-                                                  let _ = swarm.disconnect_peer_id(peer);
-                                              }
-                                          }
-                                          BeadRequest::GetGenesis => {
-                                              let genesis = {
-                                                  let braid_lock = braid.read().await;
-                                                  braid_lock.genesis_beads.iter()
-                                                      .filter_map(|index| braid_lock.beads.get(*index))
-                                                      .map(|bead| braid_lock.compute_bead_hash(bead))
-                                                      .collect()
-                                              };
-                                              if swarm.behaviour_mut().respond_with_genesis(channel, genesis).is_err() {
-                                                  warn!(peer = %peer, "Genesis response channel closed, disconnecting the peer");
-                                                  let _ = swarm.disconnect_peer_id(peer);
-                                              }
-                                          }
-                                          BeadRequest::GetAllBeads => {
-                                              let all_beads = { braid.read().await.beads.clone() };
-                                              if swarm.behaviour_mut().respond_with_beads(channel, all_beads).is_err() {
-                                                  warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
-                                                  let _ = swarm.disconnect_peer_id(peer);
-                                              }
-                                          }
-                                          BeadRequest::GetBeadsAfter(hashes) => {
-                                              // An empty page tells the requester it is synced.
-                                              let computed: Vec<BeadHash> = {
-                                                  let braid_lock = braid.read().await;
-                                                  braid_lock
-                                                      .get_beads_after(hashes.into(), IBD_HASH_PAGE_MAX)
-                                                      .unwrap_or_default()
-                                                      .iter()
-                                                      .map(|bead| braid_lock.compute_bead_hash(bead))
-                                                      .collect()
-                                              };
-                                              if swarm.behaviour_mut().respond_with_beadhashes(channel, computed).is_err() {
-                                                  warn!(peer = %peer, "Bead hashes response channel closed, disconnecting the peer");
-                                                  let _ = swarm.disconnect_peer_id(peer);
-                                              }
-                                          }
-                                      }
-                                  }
-                                  request_response::Message::Response { request_id, response } => {
-                                      if ibd_inflight != Some((peer, request_id)) {
-                                          debug!(peer = %peer, "Ignoring stale / non-IBD bead-sync response");
-                                      } else {
-                                          ibd_inflight = None;
-                                          match response {
-                                              BeadResponse::Tips(tips) => {
-                                                  let (already_synced, braid_empty) = {
-                                                      let braid_lock = braid.read().await;
-                                                      let synced = !tips.0.is_empty()
-                                                          && tips.0.iter().all(|t| braid_lock.bead_index_mapping.contains_key(t));
-                                                      (synced, braid_lock.beads.is_empty())
-                                                  };
-                                                  sync_event = Some(SyncEvent::TipsReceived { peer, peer_tips: tips.0, already_synced, braid_empty });
-                                              }
-                                              BeadResponse::GetBeadsAfter(bead_hashes) => {
-                                                  let known = {
-                                                      let braid_lock = braid.read().await;
-                                                      bead_hashes.0.iter().filter(|h| braid_lock.bead_index_mapping.contains_key(*h)).copied().collect()
-                                                  };
-                                                  sync_event = Some(SyncEvent::HashPageReceived { peer, hashes: bead_hashes.0, known });
-                                              }
-                                              BeadResponse::Beads(beads) | BeadResponse::GetAllBeads(beads) => {
-                                                  let missing_parents = {
-                                                      let braid_lock = braid.read().await;
-                                                      beads.0.iter()
-                                                          .flat_map(|bead| bead.committed_metadata.parents.iter())
-                                                          .filter(|parent| !braid_lock.bead_index_mapping.contains_key(*parent))
-                                                          .copied()
-                                                          .collect()
-                                                  };
-                                                  sync_event = Some(SyncEvent::BeadsReceived { peer, beads: beads.0, missing_parents });
-                                              }
-                                              BeadResponse::Error(BeadSyncError::Syncing) => {
-                                                  sync_event = Some(SyncEvent::PeerSyncing { peer });
-                                              }
-                                              BeadResponse::Genesis(_) | BeadResponse::Error(_) => {
-                                                  warn!(peer = %peer, "Unexpected response to IBD request");
-                                                  sync_event = Some(SyncEvent::UnexpectedResponse { peer });
-                                              }
-                                          }
-                                      }
-                                  }
-                              }
-                          }
-                          SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadSync(
-                              request_response::Event::OutboundFailure { peer, request_id, error, .. },
-                          )) => {
-                              if ibd_inflight == Some((peer, request_id)) {
-                                  ibd_inflight = None;
-                                  warn!(peer = %peer, ?error, "IBD outbound request failed; switching sync peer");
-                                  sync_event = Some(SyncEvent::RequestFailed { peer });
-                              } else {
-                                  debug!(peer = %peer, ?error, "Non-IBD outbound failure ignored");
-                              }
-                          }
-                          other_event=>{
-                                  debug!(event = ?other_event, "Other swarm event");
-                          }
-                      }
-
-                  }
-                  Some(swarm_command) = swarm_command_receiver.recv()=>{
-                      match swarm_command{
-                          SwarmCommand::PropagateValidBead {
-                              bead_bytes,
-                          } => {
-                              if sync_engine.state() != &SyncState::Complete {
-                                  warn!("Not propagating bead while in IBD");
-                                  continue;
-                              }
-                              swarm
-                                  .behaviour_mut()
-                                  .bead_announce
-                                  .publish(current_broadcast_topic.clone(), bead_bytes);
-                             info!(topic = ?current_broadcast_topic, "Published bead to floodsub topic");
-                          },
-                          SwarmCommand::InitiateIBD => {
-                              // Select the best sync peer, skipping those out of retries.
-                              let exclude = sync_engine.exhausted_peers();
-                              let selected = {
-                                  let peer_manager = peer_manager_arc.read().await;
-                                  peer_manager.select_sync_peer(&exclude)
-                              };
-                              sync_event = Some(match selected {
-                                  Some(peer) => {
-                                      info!(peer = %peer, "Initiating IBD with selected sync peer");
-                                      SyncEvent::Start { peer }
-                                  }
-                                  None => {
-                                      warn!("No eligible sync peer available; scheduling IBD retry");
-                                      SyncEvent::NoPeerAvailable
-                                  }
-                              });
-                          }
-                      }
-                  }
+                                info!(
+                                    peer_id = ?peer_id,
+                                    remote_addr = ?remote_addr,
+                                    "Connection established to peer"
+                                );
+                                // Trigger IBD once the connected-peer threshold is reached
+                                {
+                                    let connected =
+                                        peer_manager_arc.read().await.num_connected_peers();
+                                    // Triggering IBD wrt to threshold exceeded .
+                                    if !ibd_initiated && connected >= MIN_PEERS_FOR_IBD {
+                                        ibd_initiated = true;
+                                        info!(
+                                            connected,
+                                            threshold = MIN_PEERS_FOR_IBD,
+                                            "Peer threshold reached, initiating IBD"
+                                        );
+                                        if let Err(error) = swarm_command_sender
+                                            .send(SwarmCommand::InitiateIBD)
+                                            .await
+                                        {
+                                            error!(error = ?error, "Failed to send IBD initiation command");
+                                        }
+                                    }
+                                }
+                            }
+                            SwarmEvent::ConnectionClosed {
+                                peer_id,
+                                connection_id,
+                                endpoint,
+                                num_established,
+                                cause,
+                            } => {
+                                info!(peer = %peer_id, connection_id = %connection_id, address = %endpoint.get_remote_address(), established = %num_established, cause = ?cause, "Connection closed");
+                                // Remove the peer from the peer manager
+                                {
+                                    let mut peer_manager = peer_manager_arc.write().await;
+                                    peer_manager.remove_peer(&peer_id);
+                                }
+                                swarm
+                                    .behaviour_mut()
+                                    .kademlia
+                                    .remove_address(&peer_id, endpoint.get_remote_address());
+                                if ibd_inflight.map(|(p, _)| p) == Some(peer_id) {
+                                    ibd_inflight = None;
+                                    sync_event =
+                                        Some(SyncEvent::PeerDisconnected { peer: peer_id });
+                                }
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadSync(
+                                request_response::Event::Message {
+                                    peer,
+                                    message,
+                                    connection_id,
+                                },
+                            )) => {
+                                debug!(peer = %peer, connection = ?connection_id, "Bead sync message received");
+                                match message {
+                                    request_response::Message::Request {
+                                        request, channel, ..
+                                    } => {
+                                        // Refusing to offer beads if not synced .
+                                        let in_ibd = sync_engine.state() != &SyncState::Complete;
+                                        if in_ibd && !braid.read().await.beads.is_empty() {
+                                            debug!(peer = %peer, "Refusing bead sync request while in IBD");
+                                            if swarm
+                                                .behaviour_mut()
+                                                .respond_with_error(channel, BeadSyncError::Syncing)
+                                                .is_err()
+                                            {
+                                                warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
+                                                let _ = swarm.disconnect_peer_id(peer);
+                                            }
+                                            continue;
+                                        }
+                                        match request {
+                                            BeadRequest::GetBeads(hashes) => {
+                                                let beads = {
+                                                    let braid_lock = braid.read().await;
+                                                    hashes
+                                                        .iter()
+                                                        .filter_map(|hash| {
+                                                            braid_lock.bead_index_mapping.get(hash)
+                                                        })
+                                                        .filter_map(|index| {
+                                                            braid_lock.beads.get(*index)
+                                                        })
+                                                        .cloned()
+                                                        .collect()
+                                                };
+                                                if swarm
+                                                    .behaviour_mut()
+                                                    .respond_with_beads(channel, beads)
+                                                    .is_err()
+                                                {
+                                                    warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
+                                                    let _ = swarm.disconnect_peer_id(peer);
+                                                }
+                                            }
+                                            BeadRequest::GetTips => {
+                                                let tips = {
+                                                    let braid_lock = braid.read().await;
+                                                    braid_lock
+                                                        .tips
+                                                        .iter()
+                                                        .filter_map(|index| {
+                                                            braid_lock.beads.get(*index)
+                                                        })
+                                                        .map(|bead| {
+                                                            braid_lock.compute_bead_hash(bead)
+                                                        })
+                                                        .collect()
+                                                };
+                                                if swarm
+                                                    .behaviour_mut()
+                                                    .respond_with_tips(channel, tips)
+                                                    .is_err()
+                                                {
+                                                    warn!(peer = %peer, "Tips response channel closed, disconnecting the peer");
+                                                    let _ = swarm.disconnect_peer_id(peer);
+                                                }
+                                            }
+                                            BeadRequest::GetGenesis => {
+                                                let genesis = {
+                                                    let braid_lock = braid.read().await;
+                                                    braid_lock
+                                                        .genesis_beads
+                                                        .iter()
+                                                        .filter_map(|index| {
+                                                            braid_lock.beads.get(*index)
+                                                        })
+                                                        .map(|bead| {
+                                                            braid_lock.compute_bead_hash(bead)
+                                                        })
+                                                        .collect()
+                                                };
+                                                if swarm
+                                                    .behaviour_mut()
+                                                    .respond_with_genesis(channel, genesis)
+                                                    .is_err()
+                                                {
+                                                    warn!(peer = %peer, "Genesis response channel closed, disconnecting the peer");
+                                                    let _ = swarm.disconnect_peer_id(peer);
+                                                }
+                                            }
+                                            BeadRequest::GetAllBeads => {
+                                                let all_beads =
+                                                    { braid.read().await.beads.clone() };
+                                                if swarm
+                                                    .behaviour_mut()
+                                                    .respond_with_beads(channel, all_beads)
+                                                    .is_err()
+                                                {
+                                                    warn!(peer = %peer, "Bead sync response channel closed, disconnecting the peer");
+                                                    let _ = swarm.disconnect_peer_id(peer);
+                                                }
+                                            }
+                                            BeadRequest::GetBeadsAfter(hashes) => {
+                                                // An empty page tells the requester it is synced.
+                                                let computed: Vec<BeadHash> = {
+                                                    let braid_lock = braid.read().await;
+                                                    braid_lock
+                                                        .get_beads_after(
+                                                            hashes.into(),
+                                                            IBD_HASH_PAGE_MAX,
+                                                        )
+                                                        .unwrap_or_default()
+                                                        .iter()
+                                                        .map(|bead| {
+                                                            braid_lock.compute_bead_hash(bead)
+                                                        })
+                                                        .collect()
+                                                };
+                                                if swarm
+                                                    .behaviour_mut()
+                                                    .respond_with_beadhashes(channel, computed)
+                                                    .is_err()
+                                                {
+                                                    warn!(peer = %peer, "Bead hashes response channel closed, disconnecting the peer");
+                                                    let _ = swarm.disconnect_peer_id(peer);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    request_response::Message::Response {
+                                        request_id,
+                                        response,
+                                    } => {
+                                        if ibd_inflight != Some((peer, request_id)) {
+                                            debug!(peer = %peer, "Ignoring stale / non-IBD bead-sync response");
+                                        } else {
+                                            ibd_inflight = None;
+                                            match response {
+                                                BeadResponse::Tips(tips) => {
+                                                    let (already_synced, braid_empty) = {
+                                                        let braid_lock = braid.read().await;
+                                                        let synced = !tips.0.is_empty()
+                                                            && tips.0.iter().all(|t| {
+                                                                braid_lock
+                                                                    .bead_index_mapping
+                                                                    .contains_key(t)
+                                                            });
+                                                        (synced, braid_lock.beads.is_empty())
+                                                    };
+                                                    sync_event = Some(SyncEvent::TipsReceived {
+                                                        peer,
+                                                        peer_tips: tips.0,
+                                                        already_synced,
+                                                        braid_empty,
+                                                    });
+                                                }
+                                                BeadResponse::GetBeadsAfter(bead_hashes) => {
+                                                    let known = {
+                                                        let braid_lock = braid.read().await;
+                                                        bead_hashes
+                                                            .0
+                                                            .iter()
+                                                            .filter(|h| {
+                                                                braid_lock
+                                                                    .bead_index_mapping
+                                                                    .contains_key(*h)
+                                                            })
+                                                            .copied()
+                                                            .collect()
+                                                    };
+                                                    sync_event =
+                                                        Some(SyncEvent::HashPageReceived {
+                                                            peer,
+                                                            hashes: bead_hashes.0,
+                                                            known,
+                                                        });
+                                                }
+                                                BeadResponse::Beads(beads)
+                                                | BeadResponse::GetAllBeads(beads) => {
+                                                    let missing_parents = {
+                                                        let braid_lock = braid.read().await;
+                                                        beads
+                                                            .0
+                                                            .iter()
+                                                            .flat_map(|bead| {
+                                                                bead.committed_metadata
+                                                                    .parents
+                                                                    .iter()
+                                                            })
+                                                            .filter(|parent| {
+                                                                !braid_lock
+                                                                    .bead_index_mapping
+                                                                    .contains_key(*parent)
+                                                            })
+                                                            .copied()
+                                                            .collect()
+                                                    };
+                                                    sync_event = Some(SyncEvent::BeadsReceived {
+                                                        peer,
+                                                        beads: beads.0,
+                                                        missing_parents,
+                                                    });
+                                                }
+                                                BeadResponse::Error(BeadSyncError::Syncing) => {
+                                                    sync_event =
+                                                        Some(SyncEvent::PeerSyncing { peer });
+                                                }
+                                                BeadResponse::Genesis(_)
+                                                | BeadResponse::Error(_) => {
+                                                    warn!(peer = %peer, "Unexpected response to IBD request");
+                                                    sync_event =
+                                                        Some(SyncEvent::UnexpectedResponse {
+                                                            peer,
+                                                        });
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            SwarmEvent::Behaviour(BraidPoolBehaviourEvent::BeadSync(
+                                request_response::Event::OutboundFailure {
+                                    peer,
+                                    request_id,
+                                    error,
+                                    ..
+                                },
+                            )) => {
+                                if ibd_inflight == Some((peer, request_id)) {
+                                    ibd_inflight = None;
+                                    warn!(peer = %peer, ?error, "IBD outbound request failed; switching sync peer");
+                                    sync_event = Some(SyncEvent::RequestFailed { peer });
+                                } else {
+                                    debug!(peer = %peer, ?error, "Non-IBD outbound failure ignored");
+                                }
+                            }
+                            other_event => {
+                                debug!(event = ?other_event, "Other swarm event");
+                            }
+                        }
+                    }
+                    Some(swarm_command) = swarm_command_receiver.recv() => {
+                        match swarm_command {
+                            SwarmCommand::PropagateValidBead { bead_bytes } => {
+                                if sync_engine.state() != &SyncState::Complete {
+                                    warn!("Not propagating bead while in IBD");
+                                    continue;
+                                }
+                                swarm
+                                    .behaviour_mut()
+                                    .bead_announce
+                                    .publish(current_broadcast_topic.clone(), bead_bytes);
+                                info!(topic = ?current_broadcast_topic, "Published bead to floodsub topic");
+                            }
+                            SwarmCommand::InitiateIBD => {
+                                // Select the best sync peer, skipping those out of retries.
+                                let exclude = sync_engine.exhausted_peers();
+                                let selected = {
+                                    let peer_manager = peer_manager_arc.read().await;
+                                    peer_manager.select_sync_peer(&exclude)
+                                };
+                                sync_event = Some(match selected {
+                                    Some(peer) => {
+                                        info!(peer = %peer, "Initiating IBD with selected sync peer");
+                                        SyncEvent::Start { peer }
+                                    }
+                                    None => {
+                                        warn!(
+                                            "No eligible sync peer available; scheduling IBD retry"
+                                        );
+                                        SyncEvent::NoPeerAvailable
+                                    }
+                                });
+                            }
+                        }
+                    }
                 }
 
                 let mut pending: VecDeque<SyncEvent> = sync_event.take().into_iter().collect();
